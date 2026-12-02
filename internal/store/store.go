@@ -686,6 +686,12 @@ WHERE id = ? AND version = ?;`,
 			return fmt.Errorf("update todo: %w", err)
 		}
 
+		if nextOwner != "" {
+			if err := upsertAgentConn(ctx, conn, nextOwner, "", cur.ProjectKey, now); err != nil {
+				return err
+			}
+		}
+
 		if err := insertEvent(ctx, conn, core.TodoEvent{
 			EventID:    core.NewID("ev"),
 			TodoID:     cur.ID,

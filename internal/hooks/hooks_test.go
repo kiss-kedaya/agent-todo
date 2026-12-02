@@ -247,18 +247,34 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 		}
 		assertUnclaimedOffer(t, sysMsg["systemMessage"].(string))
 
-		// Verify antigravity:conv-77 was auto-registered and attach a user remark.
+		// Hook MUST be strictly read-only on agents table (must NOT passively pollute agents).
+		if _, found, err := st.GetAgent(ctx, "antigravity:conv-77"); err != nil || found {
+			t.Fatalf("passive hook should NOT insert agent row before claiming/creating todo, found=%v err=%v", found, err)
+		}
+
+		// Attach a user remark explicitly; hook should pick it up once conv-77 claims a todo.
 		if _, err := st.SetAgentRemark(ctx, "antigravity:conv-77", "Hook-Worker"); err != nil {
 			t.Fatalf("SetAgentRemark: %v", err)
 		}
 
-		// Turn 1 follow-up tool calls (same initialNumSteps=10, invocationNum=1 & 2) -> MUST quiet-pass {}.
-		for _, inv := range []string{"1", "2"} {
-			agyRepeatStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":` + inv + `,"initialNumSteps":10,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		// Turn 1 follow-up tool calls (even if initialNumSteps increments mid-turn, invocationNum > 0 MUST quiet-pass {}).
+		for idx, inv := range []string{"1", "2"} {
+			stepsStr := "10"
+			if idx == 1 {
+				stepsStr = "12"
+			}
+			agyRepeatStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":` + inv + `,"initialNumSteps":` + stepsStr + `,"workspacePaths":[` + mustJSON(projDir) + `]}`
 			agyRepeatOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyRepeatStdin)
 			if strings.TrimSpace(agyRepeatOut) != "{}" {
-				t.Fatalf("antigravity same-turn invocationNum=%s expected quiet {}, got %q", inv, agyRepeatOut)
+				t.Fatalf("antigravity same-turn invocationNum=%s initialNumSteps=%s expected quiet {}, got %q", inv, stepsStr, agyRepeatOut)
 			}
+		}
+
+		// Empty workspace (internal/background Antigravity task with no workspacePaths or cwd) -> MUST quiet-pass {}.
+		agyNoWsStdin := `{"conversationId":"conv-bg-empty","hookEventName":"PreInvocation","invocationNum":0}`
+		agyNoWsOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyNoWsStdin)
+		if strings.TrimSpace(agyNoWsOut) != "{}" {
+			t.Fatalf("antigravity empty workspace expected quiet {}, got %q", agyNoWsOut)
 		}
 
 		// Turn 2 BEFORE claiming tOpen (initialNumSteps=14) -> tOpen was already offered once and ignored,

@@ -231,17 +231,15 @@ GROUP BY agent_id, project_key;`)
 
 	out := make([]core.AgentProfile, 0, len(byID))
 	for _, ap := range byID {
+		if projKey != "" {
+			if ap.LastProjectKey != projKey && !projectMembers[ap.AgentID] {
+				continue
+			}
+		}
 		out = append(out, ap)
 	}
 
 	sort.Slice(out, func(i, j int) bool {
-		if projKey != "" {
-			inI := out[i].LastProjectKey == projKey || projectMembers[out[i].AgentID]
-			inJ := out[j].LastProjectKey == projKey || projectMembers[out[j].AgentID]
-			if inI != inJ {
-				return inI
-			}
-		}
 		hasRemI := out[i].Remark != ""
 		hasRemJ := out[j].Remark != ""
 		if hasRemI != hasRemJ {
@@ -254,6 +252,44 @@ GROUP BY agent_id, project_key;`)
 	})
 
 	return out, nil
+}
+
+// DeleteAgent removes an agent profile row from the agents table.
+// Historical todos still preserve their immutable created_by/owner_agent values.
+func (s *Store) DeleteAgent(ctx context.Context, agentID string) error {
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return fmt.Errorf("%w: agent_id is required", core.ErrInvalidInput)
+	}
+	return s.withWriteTx(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx, `DELETE FROM agents WHERE agent_id = ?;`, agentID)
+		if err != nil {
+			return fmt.Errorf("delete agent %s: %w", agentID, err)
+		}
+		return nil
+	})
+}
+
+// PruneUnreferencedAgents deletes rows in agents that have no user-defined
+// remark and are not referenced as created_by or owner_agent on any todo.
+func (s *Store) PruneUnreferencedAgents(ctx context.Context) (int64, error) {
+	var removed int64
+	err := s.withWriteTx(ctx, func(conn *sql.Conn) error {
+		res, err := conn.ExecContext(ctx, `
+DELETE FROM agents
+WHERE TRIM(remark) = ''
+  AND agent_id NOT IN (SELECT owner_agent FROM todos WHERE owner_agent != '')
+  AND agent_id NOT IN (SELECT created_by FROM todos WHERE created_by != '');`)
+		if err != nil {
+			return fmt.Errorf("prune unreferenced agents: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err == nil {
+			removed = n
+		}
+		return nil
+	})
+	return removed, err
 }
 
 func upsertAgentConn(ctx context.Context, conn *sql.Conn, agentID, client, projKey, now string) error {

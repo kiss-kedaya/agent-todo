@@ -21,7 +21,7 @@ const defaultPollInterval = 400 * time.Millisecond
 
 // Build-time injectable repository metadata (override via -ldflags "-X main.AppVersion=...").
 var (
-	AppVersion     = "0.1.5"
+	AppVersion     = "0.1.6"
 	DefaultRepoURL = "https://github.com/kiss-kedaya/agent-todo"
 )
 
@@ -765,6 +765,27 @@ func (a *App) SetAgentRemark(agentID, remark string) (core.AgentProfile, error) 
 	}
 	a.emitUpdated(time.Now().UnixNano())
 	return profile, nil
+}
+
+// DeleteAgent removes an agent profile row from SQLite and notifies the UI.
+func (a *App) DeleteAgent(agentID string) error {
+	if err := a.store.DeleteAgent(a.opContext(), agentID); err != nil {
+		return err
+	}
+	a.emitUpdated(time.Now().UnixNano())
+	return nil
+}
+
+// PruneAgents cleans up unreferenced agent entries that have no remark and no todos.
+func (a *App) PruneAgents() (int64, error) {
+	removed, err := a.store.PruneUnreferencedAgents(a.opContext())
+	if err != nil {
+		return 0, err
+	}
+	if removed > 0 {
+		a.emitUpdated(time.Now().UnixNano())
+	}
+	return removed, nil
 }
 
 // GetPreferences returns the currently loaded desktop preferences.

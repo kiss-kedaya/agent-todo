@@ -123,6 +123,14 @@ func Run(ctx context.Context, opts Options) {
 		opts.Getenv("CURSOR_PROJECT_DIR"),
 	)
 
+	// Antigravity runs hook commands with CWD set to the hooks.json directory
+	// (~/.gemini/config). If an internal/background task passes no workspace or
+	// cwd at all, stay silent rather than falling back to ~/.gemini/config.
+	if projPath == "" && client == ClientAntigravity {
+		writeQuietPass(opts.Stdout, client, event)
+		return
+	}
+
 	projKey, projName, err := core.ResolveProjectKey(projPath)
 	if err != nil {
 		fmt.Fprintf(opts.Stderr, "todo hook: resolve project: %v\n", err)
@@ -138,18 +146,11 @@ func Run(ctx context.Context, opts Options) {
 	}
 	defer func() { _ = st.Close() }()
 
-	// Automatically register each distinct agent session in SQLite so the desktop UI
-	// can display it and attach a human-readable remark immediately.
+	// Hooks are strictly read-only on the agents table so ephemeral subagents and
+	// idle conversations never pollute the desktop Agent remark list. Agents are
+	// registered automatically when they actually create, claim, or update a Todo.
 	agentRemark := ""
-	if stableAgent {
-		if prof, touchErr := st.TouchAgent(ctx, store.TouchAgentInput{
-			AgentID:    agentID,
-			Client:     string(client),
-			ProjectKey: projKey,
-		}); touchErr == nil {
-			agentRemark = prof.Remark
-		}
-	} else if prof, ok, getErr := st.GetAgent(ctx, agentID); getErr == nil && ok {
+	if prof, ok, getErr := st.GetAgent(ctx, agentID); getErr == nil && ok {
 		agentRemark = prof.Remark
 	}
 
@@ -306,14 +307,19 @@ func shouldSkipAntigravityRepeat(client ClientProfile, event string, p stdinPayl
 		return false
 	}
 
+	// Antigravity invocationNum is 0-indexed per user turn (0/omitted on the initial
+	// model call, 1+ on follow-up tool loops), whereas initialNumSteps increments
+	// after tool steps. Checking invocationNum > 0 unconditionally guarantees at
+	// most ONE injection per user turn.
+	if p.InvocationNum != nil && *p.InvocationNum > 0 {
+		return true
+	}
+
 	if hasStatePath && p.InitialNumSteps != nil {
 		return state.HasTurnSteps && state.LastTurnSteps == *p.InitialNumSteps
 	}
 
-	// Fallback when initialNumSteps or conversationId is omitted (for example,
-	// turn 0 where proto3 omits initialNumSteps=0): Antigravity invocationNum
-	// is 0-indexed (0/omitted on the initial call, 1+ on follow-up tool loops).
-	return p.InvocationNum != nil && *p.InvocationNum > 0
+	return false
 }
 
 func agentHookStatePath(stateKey, dbPath string) (string, bool) {

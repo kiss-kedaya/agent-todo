@@ -119,7 +119,7 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [agentId, setAgentId] = useState('desktop:user');
-  const [appVersion, setAppVersion] = useState('0.1.5');
+  const [appVersion, setAppVersion] = useState('0.1.6');
   const [issuesUrl, setIssuesUrl] = useState('');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -589,6 +589,17 @@ export function App() {
     if (!targetAgentId) return;
     setFocusRemarkAgentId(targetAgentId);
     setAgentPopoverOpen(true);
+  };
+
+  const handleDeleteAgent = async (targetAgentId: string) => {
+    setErrorMsg(null);
+    try {
+      await desktopAPI.deleteAgent(targetAgentId);
+      await refreshData();
+      showInfoToast(`已移除 Agent 记录：${formatShortAgentId(targetAgentId)}`, 1800);
+    } catch (err) {
+      setErrorMsg(formatError(err));
+    }
   };
 
   const handleSetStatus = async (todo: Todo, nextStatus: TodoStatus) => {
@@ -1284,6 +1295,7 @@ export function App() {
                 }}
                 onSaveIdentity={handleSaveAgent}
                 onSaveRemark={handleSaveAgentRemark}
+                onDeleteAgent={handleDeleteAgent}
               />
 
               <button

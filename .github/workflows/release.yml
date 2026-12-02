@@ -258,10 +258,9 @@ jobs:
             '  ```' \
             '' \
             '### 本版亮点 / Highlights' \
-            '- **Hook 精准路由 + Antigravity 严格单轮防刷屏**：彻底隐藏其他 Agent 的待办避免上下文混淆；未认领待办按 `(agent, todo, version)` 每会话仅提示 1 次供对照上下文自主认领（不认领则不再打扰）；已认领待办仅提醒对应归属 Agent，且 Antigravity `PreInvocation` 每轮工具循环严格只触发 1 次。' \
-            '- **Agent 自动唯一标识 & 可读备注管理**：各 AI 会话自动登记唯一 `agent_id` 到共享库，支持在桌面端弹窗或直接点击卡片 Agent 标签设置备注，卡片、筛选器、搜索、`@` 联想与 Hook 提示全链路展示备注名。' \
-            '- **卡片左下角防误触状态下拉框 + 一键复制 ID**：替换易误触的直点完成/认领/重开按钮为状态与归属下拉菜单（随时自由切换状态/释放/接管），旁边新增「复制 ID」按钮，复制后可直接贴给任意 Agent 接手。' \
-            '- **需求即刻落 Todo 规范**：MCP Instructions、Skill 与规则模板全面强化「收到或确认需求第一时间调用 `create_todo` 落盘（待确认标 `waiting`）」，防止上下文压缩或未拍板方案遗忘。' \
+            '- **根治 Agent 标识泛滥 & 按项目隔离**：Hook 改为纯只读（不再把旁路会话、子代理和无工作区后台任务被动写进 `agents` 表），只有真正创建/认领/更新过待办的 Agent 才入表；桌面端「Agent 备注」严格按当前项目过滤，并支持一键删除冗余记录及 CLI `todo-cli agents --prune` 清理。' \
+            '- **彻底锁死 Antigravity 单轮只触发 1 次**：优先按 `invocationNum > 0` 无条件拦截工具调用循环中的重复 `PreInvocation`（修复因 `initialNumSteps` 随步骤递增绕过去重的问题），同时空工作区内部任务直接静默跳过。' \
+            '- **卡片防误触状态下拉框 + 复制 ID + 即刻落 Todo**：保留 `v0.1.5` 卡片左下角状态/归属下拉菜单、一键复制任务 ID、Agent 备注全链路展示以及收到/确认需求即刻落 Todo 规范。' \
             '' \
             '### Prebuilt Assets' \
             '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \

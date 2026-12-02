@@ -83,4 +83,46 @@ func TestStoreAgentAutoRegistrationAndRemarks(t *testing.T) {
 	if cleared.Remark != "" {
 		t.Fatalf("expected empty remark after clear, got %q", cleared.Remark)
 	}
+
+	// 6. Strict per-project isolation: agents from another project must not leak into projDir.
+	otherProj := t.TempDir()
+	if _, err := st.TouchAgent(ctx, store.TouchAgentInput{
+		AgentID:    "antigravity:other-project-noise",
+		Client:     "antigravity",
+		ProjectKey: otherProj,
+	}); err != nil {
+		t.Fatalf("TouchAgent otherProj: %v", err)
+	}
+	projAgents, err := st.ListAgents(ctx, projDir)
+	if err != nil {
+		t.Fatalf("ListAgents(projDir): %v", err)
+	}
+	for _, a := range projAgents {
+		if a.AgentID == "antigravity:other-project-noise" {
+			t.Fatalf("cross-project agent leaked into projDir: %+v", projAgents)
+		}
+	}
+
+	// 7. PruneUnreferencedAgents removes empty unreferenced agents while keeping todo-referenced ones.
+	removed, err := st.PruneUnreferencedAgents(ctx)
+	if err != nil {
+		t.Fatalf("PruneUnreferencedAgents: %v", err)
+	}
+	if removed < 2 {
+		t.Fatalf("expected >= 2 unreferenced agents pruned, got %d", removed)
+	}
+	if _, found, err := st.GetAgent(ctx, "antigravity:other-project-noise"); err != nil || found {
+		t.Fatalf("expected noise agent to be pruned, found=%v err=%v", found, err)
+	}
+
+	// 8. DeleteAgent explicitly removes an agent row.
+	if _, err := st.SetAgentRemark(ctx, "antigravity:explicit-del", "Temp"); err != nil {
+		t.Fatalf("SetAgentRemark: %v", err)
+	}
+	if err := st.DeleteAgent(ctx, "antigravity:explicit-del"); err != nil {
+		t.Fatalf("DeleteAgent: %v", err)
+	}
+	if _, found, err := st.GetAgent(ctx, "antigravity:explicit-del"); err != nil || found {
+		t.Fatalf("expected deleted agent to be gone, found=%v err=%v", found, err)
+	}
 }

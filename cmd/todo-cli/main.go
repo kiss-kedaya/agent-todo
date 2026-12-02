@@ -46,6 +46,8 @@ func main() {
 		err = runAgents(ctx, args)
 	case "agent-remark":
 		err = runAgentRemark(ctx, args)
+	case "agent-delete":
+		err = runAgentDelete(ctx, args)
 	case "events":
 		err = runEvents(ctx, args)
 	case "hook":
@@ -80,8 +82,9 @@ Commands:
   reopen     Reopen a completed todo
   delete     Delete a todo
   projects      List tracked projects
-  agents        List known agents and their remarks
+  agents        List known agents and their remarks (--prune removes unused)
   agent-remark  Set or clear a human-readable remark for an agent
+  agent-delete  Delete an agent profile entry
   events        List audit events for a todo
   hook       Run pre-response AI client hook (always exits 0)
   install    Install or uninstall MCP, Hooks, and Skills for AI clients`)
@@ -538,9 +541,10 @@ func runEvents(ctx context.Context, args []string) error {
 func runAgents(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("agents", flag.ContinueOnError)
 	var project, dbPath string
-	var asJSON bool
-	fs.StringVar(&project, "project", "", "Optional project directory to prioritize")
+	var asJSON, prune bool
+	fs.StringVar(&project, "project", "", "Filter agents to a specific project directory")
 	fs.StringVar(&dbPath, "db", "", "Path to SQLite database")
+	fs.BoolVar(&prune, "prune", false, "Remove unreferenced agents that have no remark and no todos")
 	fs.BoolVar(&asJSON, "json", false, "Output JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -560,6 +564,18 @@ func runAgents(ctx context.Context, args []string) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
+
+	if prune {
+		removed, err := st.PruneUnreferencedAgents(ctx)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return printJSON(map[string]any{"pruned": removed})
+		}
+		fmt.Printf("pruned %d unreferenced agent(s)\n", removed)
+		return nil
+	}
 
 	agents, err := st.ListAgents(ctx, pk)
 	if err != nil {
@@ -615,6 +631,30 @@ func runAgentRemark(ctx context.Context, args []string) error {
 	} else {
 		fmt.Printf("cleared remark for agent %s\n", profile.AgentID)
 	}
+	return nil
+}
+
+func runAgentDelete(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("agent-delete", flag.ContinueOnError)
+	var agentID, dbPath string
+	fs.StringVar(&agentID, "agent", "", "Target agent_id to remove (required)")
+	fs.StringVar(&dbPath, "db", "", "Path to SQLite database")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(agentID) == "" {
+		return fmt.Errorf("--agent is required")
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := st.DeleteAgent(ctx, agentID); err != nil {
+		return err
+	}
+	fmt.Printf("deleted agent %s\n", strings.TrimSpace(agentID))
 	return nil
 }
 

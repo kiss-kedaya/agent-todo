@@ -64,6 +64,8 @@ interface WailsAppBindings {
   ListEvents(todoID: string): Promise<TodoEvent[]>;
   ListAgents?(projectKey: string): Promise<AgentProfile[]>;
   SetAgentRemark?(agentID: string, remark: string): Promise<AgentProfile>;
+  DeleteAgent?(agentID: string): Promise<void>;
+  PruneAgents?(): Promise<number>;
   GetPreferences(): Promise<DesktopPrefs>;
   SavePreferences(prefs: DesktopPrefs): Promise<DesktopPrefs>;
   SaveWindowBounds(): Promise<DesktopPrefs>;
@@ -206,6 +208,22 @@ export const desktopAPI = {
       return app.SetAgentRemark(agentID, remark);
     }
     return Promise.reject(new Error('当前后端版本不支持 Agent 备注，请重启或更新到最新版。'));
+  },
+
+  deleteAgent(agentID: string): Promise<void> {
+    const app = getAppBridge();
+    if (typeof app.DeleteAgent === 'function') {
+      return app.DeleteAgent(agentID);
+    }
+    return Promise.reject(new Error('当前后端版本不支持删除 Agent，请重启或更新到最新版。'));
+  },
+
+  pruneAgents(): Promise<number> {
+    const app = getAppBridge();
+    if (typeof app.PruneAgents === 'function') {
+      return app.PruneAgents();
+    }
+    return Promise.resolve(0);
   },
 
   getPreferences(): Promise<DesktopPrefs> {

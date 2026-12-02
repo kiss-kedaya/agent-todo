@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Check, Copy, Pencil, Tag, UserCog, X } from 'lucide-react';
+import { Bot, Check, Copy, Pencil, Tag, Trash2, UserCog, X } from 'lucide-react';
 import { formatAgentLabel, formatShortAgentId } from '../lib/format';
 import type { AgentProfile } from '../types/todo';
 
@@ -13,6 +13,7 @@ interface AgentIdentityPopoverProps {
   onOpenChange: (open: boolean) => void;
   onSaveIdentity: (nextAgentId: string) => void;
   onSaveRemark: (targetAgentId: string, remark: string) => Promise<void>;
+  onDeleteAgent: (targetAgentId: string) => Promise<void>;
 }
 
 type PopoverTab = 'remarks' | 'identity';
@@ -27,6 +28,7 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
   onOpenChange,
   onSaveIdentity,
   onSaveRemark,
+  onDeleteAgent,
 }) => {
   const [tab, setTab] = useState<PopoverTab>('remarks');
   const [identityDraft, setIdentityDraft] = useState(agentId);
@@ -279,7 +281,7 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
           {tab === 'remarks' ? (
             <div className="space-y-1.5">
               <p className="text-[10px] leading-relaxed" style={{ color: 'var(--paper-ink-faint)' }}>
-                每个 AI 会话会自动登记唯一标识，设置备注后卡片、筛选与 @ 派单都会直接显示备注名。
+                仅显示当前项目参与过待办的 Agent（按会话隔离防串台），设置备注后卡片、筛选与 @ 派单都会直接显示备注名。
               </p>
 
               <div className="sticky-scroll max-h-60 space-y-1.5 overflow-y-auto pr-0.5">
@@ -434,6 +436,18 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
                               <Pencil className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
                               <span>{currentRemark ? '改备注' : '设备注'}</span>
                             </button>
+                            {!isActiveIdentity && item.agent_id !== 'desktop:user' && (
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteAgent(item.agent_id)}
+                                title={`移除记录：${item.agent_id}`}
+                                aria-label="删除 Agent 记录"
+                                className="hover-danger pressable-icon flex h-6 w-6 items-center justify-center rounded-md"
+                                style={{ color: 'var(--paper-danger)' }}
+                              >
+                                <Trash2 className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}
