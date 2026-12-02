@@ -1,34 +1,40 @@
 ---
 name: project-todo
-description: Manage per-project multi-agent Todos via MCP and non-blocking pre-response hooks. Use when checking, creating, claiming, updating, or completing project tasks, preventing cross-agent task mixups, or installing project-todo across Claude Code, Codex, Gemini CLI, Antigravity, and Cursor.
+description: Manage per-project multi-agent Todos via MCP and non-blocking pre-response hooks. Use when checking, creating, claiming, updating, or completing project tasks, preventing cross-agent task mixups, or installing project-todo from GitHub across Claude Code, Codex, Gemini CLI, Antigravity, and Cursor.
 ---
 
 # Project Todo (`project-todo`)
 
-Cross-platform, local-first project Todo system for multi-agent workflows. All AI clients share a single per-machine SQLite WAL store keyed by canonical project root (git top-level directory or normalized directory path), with immutable `created_by`, strict `owner_agent` ownership guards, and optimistic `version` concurrency control.
+Cross-platform, local-first project Todo system for multi-agent workflows (<https://github.com/kiss-kedaya/agent-todo>). All AI clients share a single per-machine SQLite WAL store keyed by canonical project root (git top-level directory or normalized directory path), with immutable `created_by`, strict `owner_agent` ownership guards, and optimistic `version` concurrency control.
 
-## 1. One-Sentence Installation & Configuration
+## 1. One-Sentence Installation & Configuration (Direct from GitHub)
 
-When a user asks to install or configure `project-todo` for their AI tools:
+When a user asks to install or configure `project-todo` from GitHub (`https://github.com/kiss-kedaya/agent-todo`) for their AI tools:
 
-1. **Locate or build binaries** (`todo-mcp`, `todo-cli`, and `todo-desktop` if available):
+1. **Run the GitHub one-line installer for the user's OS** (downloads SHA256-verified prebuilt binaries from GitHub Releases without requiring Go/Node; automatically falls back to cloning and building from source if needed; non-destructively merges configs for all 5 AI clients):
    - **Windows (PowerShell)**:
      ```powershell
-     powershell -ExecutionPolicy Bypass -File ./scripts/install.ps1
+     irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.ps1 | iex
      ```
-     Or for a specific project + user scope:
+     For user + current project scope (also writes `<project>\.cursor\rules\project-todo.mdc`):
      ```powershell
-     powershell -ExecutionPolicy Bypass -File ./scripts/install.ps1 -Scope both -Project .
+     $env:AGENT_TODO_SCOPE="both"; $env:AGENT_TODO_PROJECT="."; irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.ps1 | iex
      ```
    - **macOS / Linux (Bash)**:
      ```bash
-     ./scripts/install.sh
+     curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash
      ```
-     Or for a specific project + user scope:
+     For user + current project scope:
      ```bash
-     ./scripts/install.sh --scope both --project .
+     curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash -s -- --scope both --project .
      ```
-2. **Direct `todo-cli install` invocation** (if `todo-cli` and `todo-mcp` are already built/staged):
+   - Useful environment overrides for piped runs: `AGENT_TODO_VERSION` (e.g. `v0.1.1` or `latest`), `AGENT_TODO_CLIENTS` (`all` or comma-separated), `AGENT_TODO_SCOPE` (`user|project|both`), `AGENT_TODO_PROJECT`, `AGENT_TODO_BIN_DIR`, `AGENT_TODO_DRY_RUN=1`, `AGENT_TODO_UNINSTALL=1`, `AGENT_TODO_ADD_TO_PATH=1`.
+
+2. **From a local git checkout** (alternative when already inside the repo):
+   - Windows: `powershell -ExecutionPolicy Bypass -File ./scripts/install.ps1` (or `-FromGitHub` to pull release binaries)
+   - macOS / Linux: `./scripts/install.sh` (or `--from-github`)
+
+3. **Direct `todo-cli install` invocation** (if `todo-cli` and `todo-mcp` are already installed):
    ```bash
    todo-cli install --clients all --scope user
    ```
@@ -38,8 +44,10 @@ When a user asks to install or configure `project-todo` for their AI tools:
    - `--dry-run` (preview changes without writing files)
    - `--uninstall` (remove only `project-todo` MCP, hook, skill, and `.mdc` entries while preserving all unrelated configs)
    - `--json` (machine-readable summary)
-3. **Post-install verification**:
+
+4. **Post-install verification**:
    - Confirm `todo-cli install --dry-run --json` reports `unchanged` (idempotent).
+   - Tell the user where the desktop sticky note was installed (`%LOCALAPPDATA%\KedayaTodo\bin\todo-desktop.exe` on Windows, `~/Applications/Kedaya Todo.app` or `~/.local/bin/todo-desktop` on macOS).
    - For **Codex**, inform the user to approve the newly added `UserPromptSubmit` hook once via `/hooks` in Codex (Codex skips unapproved hooks until trusted in `[hooks.state]`).
 
 ## 2. Multi-Agent Anti-Mixup Workflow
@@ -82,7 +90,7 @@ Before each reply, your AI client hook runs:
 ```
 
 - When the project has **0 incomplete todos**, the hook exits `0` quietly with no reminder.
-- When incomplete todos exist, you receive `[Project Todo Reminder]` listing every open/in-progress item (`id`, `status`, `title`, `created_by`, `owner`, `created_at`).
+- When incomplete todos exist, you receive `[Project Todo Reminder]` listing every open/waiting/in-progress item (`id`, `status`, `title`, `created_by`, `owner`, `created_at`).
 - **Required behavior when reminded**:
   1. Do **not** ignore the reminder.
   2. Actively advance or complete items owned by your `agent_id`, or claim and execute relevant unclaimed items (`owner=unclaimed`).

@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build frontend (for go:embed)
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend build
+
+      - name: Check gofmt
+        shell: bash
+        run: |
+          UNFORMATTED="$(gofmt -l .)"
+          if [ -n "$UNFORMATTED" ]; then
+            echo "Unformatted Go files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+      - name: Go vet & test (-race)
+        shell: bash
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Build binaries
+        shell: bash
+        run: |
+          mkdir -p bin
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            go build -o bin/todo-mcp.exe ./cmd/todo-mcp
+            go build -o bin/todo-cli.exe ./cmd/todo-cli
+            go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -o bin/todo-desktop.exe ./cmd/todo-desktop
+          else
+            go build -o bin/todo-mcp ./cmd/todo-mcp
+            go build -o bin/todo-cli ./cmd/todo-cli
+            CGO_ENABLED=1 go build -tags "desktop,production" -ldflags "-w -s" -o bin/todo-desktop ./cmd/todo-desktop
+          fi
