@@ -392,7 +392,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
         <div
           className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 rounded-lg border px-2 py-1.5 text-[10.5px]"
           style={{
-            backgroundColor: 'var(--paper-bg)',
+            backgroundColor: 'var(--paper-meta-bg)',
             borderColor: 'var(--paper-border)',
           }}
         >
@@ -597,7 +597,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               onClick={handleCopy}
               title="复制单条待办文本"
               aria-label="复制单条待办文本"
-              className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              className="hover-surface no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors"
               style={{ color: copiedId ? 'var(--paper-done)' : 'var(--paper-ink-muted)' }}
             >
               {copiedId ? (
@@ -614,7 +614,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 onClick={() => void onToggleWaiting(todo)}
                 title={isWaiting ? '取消待确认并恢复推进' : '标记为待确认'}
                 aria-label={isWaiting ? '取消待确认' : '标记为待确认'}
-                className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:opacity-40"
+                className="hover-surface no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors disabled:opacity-40"
                 style={{
                   color: isWaiting ? 'var(--paper-waiting)' : 'var(--paper-ink-muted)',
                   backgroundColor: isWaiting ? 'var(--paper-waiting-soft)' : 'transparent',
@@ -635,7 +635,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 }}
                 title="编辑待办"
                 aria-label="编辑待办"
-                className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:opacity-40"
+                className="hover-surface no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors disabled:opacity-40"
                 style={{ color: 'var(--paper-ink-muted)' }}
               >
                 <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
@@ -647,7 +647,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               onClick={() => void handleToggleEvents()}
               title="查看操作审计记录"
               aria-label="查看操作审计记录"
-              className="no-drag inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-medium transition-colors hover:bg-black/5"
+              className="hover-surface no-drag inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-medium transition-colors"
               style={{ color: eventsOpen ? 'var(--paper-accent)' : 'var(--paper-ink-faint)' }}
             >
               <History className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
@@ -669,7 +669,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   : '删除待办（支持 4.5 秒内撤销）'
               }
               aria-label="删除待办"
-              className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35"
+              className="hover-danger no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35"
               style={{ color: 'var(--paper-danger)' }}
             >
               <Trash2 className="h-3 w-3" strokeWidth={2} aria-hidden="true" />

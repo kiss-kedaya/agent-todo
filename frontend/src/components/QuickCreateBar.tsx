@@ -62,7 +62,7 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="space-y-1.5">
       <div
-        className="flex items-center gap-1 rounded-lg border px-2 py-1 transition-colors"
+        className="input-shell flex h-8 items-center gap-1.5 rounded-lg border px-2"
         style={{
           backgroundColor: 'var(--paper-card)',
           borderColor: 'var(--paper-border-strong)',
@@ -97,7 +97,7 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
               : '快速创建待办，输入 @agent 指定归属 (N)...'
           }
           aria-label="快速创建待办"
-          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:opacity-65"
+          className="bare-input min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:opacity-60"
           style={{ color: 'var(--paper-ink)' }}
         />
 
@@ -107,7 +107,7 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
             onClick={() => setDetailsOpen((prev) => !prev)}
             title={detailsOpen ? '收起备注与初始状态' : '展开备注与初始状态'}
             aria-label={detailsOpen ? '收起备注与初始状态' : '展开备注与初始状态'}
-            className="no-drag flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors"
+            className="hover-surface no-drag flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors"
             style={{
               backgroundColor:
                 detailsOpen || notes.trim() || initialStatus === 'waiting'
@@ -128,7 +128,7 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
           disabled={busy || !parsed.title}
           title="回车立即创建"
           aria-label="创建待办"
-          className="no-drag flex h-5 shrink-0 items-center justify-center rounded px-1.5 text-[10.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+          className="no-drag flex h-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[10.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-35"
           style={{ backgroundColor: 'var(--paper-accent)' }}
         >
           <CornerDownLeft className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />

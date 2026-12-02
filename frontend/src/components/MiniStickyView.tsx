@@ -94,7 +94,7 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
                       : '点击标记完成'
                   }
                   aria-label={`完成 ${todo.title}`}
-                  className="no-drag flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="hover-surface no-drag flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-45"
                   style={{
                     borderColor: isWaiting
                       ? 'var(--paper-waiting)'

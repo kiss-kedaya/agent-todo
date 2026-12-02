@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   ChevronDown,
   ChevronRight,
+  CircleDashed,
   ClipboardList,
   Droplet,
   ExternalLink,
@@ -20,9 +21,12 @@ import {
   Search,
   StickyNote,
   Sun,
-  UserCog,
+  User,
+  Users,
   X,
 } from 'lucide-react';
+import { AgentIdentityPopover } from './components/AgentIdentityPopover';
+import { CustomSelect, type CustomSelectOption } from './components/CustomSelect';
 import { MiniStickyView } from './components/MiniStickyView';
 import { QuickCreateBar } from './components/QuickCreateBar';
 import { ShortcutsPopover } from './components/ShortcutsPopover';
@@ -101,9 +105,7 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [agentId, setAgentId] = useState('desktop:user');
-  const [editingAgent, setEditingAgent] = useState(false);
-  const [agentDraft, setAgentDraft] = useState('desktop:user');
-  const [appVersion, setAppVersion] = useState('0.1.0');
+  const [appVersion, setAppVersion] = useState('0.1.1');
   const [issuesUrl, setIssuesUrl] = useState('');
 
   const [loading, setLoading] = useState(true);
@@ -263,7 +265,6 @@ export function App() {
         setDefaultProjectName(init.defaultProjectName);
         setTodos(init.todos ?? []);
         setAgentId(resolvedAgent);
-        setAgentDraft(resolvedAgent);
         if (init.version) setAppVersion(init.version);
         if (init.issuesUrl) setIssuesUrl(init.issuesUrl);
       } catch (err) {
@@ -408,12 +409,9 @@ export function App() {
     await desktopAPI.windowClose();
   };
 
-  const handleSaveAgent = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = agentDraft.trim() || 'desktop:user';
+  const handleSaveAgent = (nextAgent: string) => {
+    const cleaned = nextAgent.trim() || 'desktop:user';
     setAgentId(cleaned);
-    setAgentDraft(cleaned);
-    setEditingAgent(false);
     try {
       localStorage.setItem(AGENT_STORAGE_KEY, cleaned);
     } catch {
@@ -665,6 +663,48 @@ export function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [activeTodos]);
 
+  const projectSelectOptions = useMemo<CustomSelectOption[]>(() => {
+    return projectOptions.map((p) => {
+      const pending = p.open_count + (p.waiting_count ?? 0) + p.in_progress_count;
+      return {
+        value: p.project_key,
+        label: p.project_name || p.project_key,
+        subtitle: p.project_key !== p.project_name ? p.project_key : undefined,
+        badge: `${pending}/${p.total_count}`,
+        dotColor: pending > 0 ? 'var(--paper-accent)' : 'var(--paper-done)',
+      };
+    });
+  }, [projectOptions]);
+
+  const agentSelectOptions = useMemo<CustomSelectOption[]>(() => {
+    const base: CustomSelectOption[] = [
+      {
+        value: 'all',
+        label: '全部 Agent',
+        icon: <Users className="h-3 w-3" strokeWidth={2} aria-hidden="true" />,
+      },
+      {
+        value: 'mine',
+        label: `我的 (${agentId})`,
+        icon: <User className="h-3 w-3" strokeWidth={2} aria-hidden="true" />,
+      },
+      {
+        value: 'unclaimed',
+        label: '待认领',
+        icon: <CircleDashed className="h-3 w-3" strokeWidth={2} aria-hidden="true" />,
+      },
+    ];
+    for (const a of ownerAgents) {
+      if (a === agentId) continue;
+      base.push({
+        value: a,
+        label: `@${a}`,
+        icon: <Bot className="h-3 w-3" strokeWidth={2} aria-hidden="true" />,
+      });
+    }
+    return base;
+  }, [agentId, ownerAgents]);
+
   const counts = useMemo(() => {
     let active = 0;
     let waiting = 0;
@@ -751,10 +791,6 @@ export function App() {
           setShortcutsOpen(false);
           return;
         }
-        if (editingAgent) {
-          setEditingAgent(false);
-          return;
-        }
         if (searchOpen || searchQuery) {
           setSearchQuery('');
           setSearchOpen(false);
@@ -811,7 +847,6 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     shortcutsOpen,
-    editingAgent,
     searchOpen,
     searchQuery,
     toast,
@@ -875,7 +910,7 @@ export function App() {
             onClick={() => void handleTogglePin()}
             title={pinned ? '取消桌面置顶 (P)' : '固定到桌面最前 (P)'}
             aria-label={pinned ? '取消桌面置顶' : '固定到桌面最前'}
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-md border transition-colors"
+            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
             style={
               pinned
                 ? {
@@ -885,7 +920,7 @@ export function App() {
                   }
                 : {
                     backgroundColor: 'transparent',
-                    borderColor: 'var(--paper-border)',
+                    borderColor: 'transparent',
                     color: 'var(--paper-ink-muted)',
                   }
             }
@@ -902,7 +937,7 @@ export function App() {
             onClick={() => void handleToggleMiniMode()}
             title={miniMode ? '展开完整便签 (M)' : '切换迷你便签模式 (M)'}
             aria-label={miniMode ? '展开完整便签' : '切换迷你便签模式'}
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-md border transition-colors"
+            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
             style={
               miniMode
                 ? {
@@ -912,7 +947,7 @@ export function App() {
                   }
                 : {
                     backgroundColor: 'transparent',
-                    borderColor: 'var(--paper-border)',
+                    borderColor: 'transparent',
                     color: 'var(--paper-ink-muted)',
                   }
             }
@@ -929,9 +964,9 @@ export function App() {
             onClick={() => void handleCycleOpacity()}
             title={`切换窗口透明度（当前 ${opacityPct}%）`}
             aria-label={`窗口透明度 ${opacityPct}%`}
-            className="font-mono-tabular flex h-[22px] items-center gap-0.5 rounded-md border px-1 text-[9.5px] font-medium transition-colors"
+            className="hover-surface font-mono-tabular flex h-6 items-center gap-0.5 rounded-md border px-1.5 text-[10px] font-medium transition-colors"
             style={{
-              borderColor: opacity < 0.99 ? 'var(--paper-accent-ring)' : 'var(--paper-border)',
+              borderColor: opacity < 0.99 ? 'var(--paper-accent-ring)' : 'transparent',
               backgroundColor: opacity < 0.99 ? 'var(--paper-accent-soft)' : 'transparent',
               color: opacity < 0.99 ? 'var(--paper-accent)' : 'var(--paper-ink-muted)',
             }}
@@ -945,16 +980,13 @@ export function App() {
             onClick={() => void handleToggleTheme()}
             title={theme === 'paper' ? '切换到暗黑石墨主题 (T)' : '切换到暖纸便签主题 (T)'}
             aria-label="切换主题"
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-md border transition-colors"
-            style={{
-              borderColor: 'var(--paper-border)',
-              color: 'var(--paper-ink-muted)',
-            }}
+            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+            style={{ color: 'var(--paper-ink-muted)' }}
           >
             {theme === 'paper' ? (
-              <Moon className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              <Moon className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
             ) : (
-              <Sun className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              <Sun className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
             )}
           </button>
 
@@ -963,14 +995,14 @@ export function App() {
             onClick={() => setShortcutsOpen((prev) => !prev)}
             title="快捷键说明 (?)"
             aria-label="快捷键说明"
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-md border transition-colors"
+            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
             style={{
-              borderColor: shortcutsOpen ? 'var(--paper-accent-ring)' : 'var(--paper-border)',
+              borderColor: shortcutsOpen ? 'var(--paper-accent-ring)' : 'transparent',
               backgroundColor: shortcutsOpen ? 'var(--paper-accent-soft)' : 'transparent',
               color: shortcutsOpen ? 'var(--paper-accent)' : 'var(--paper-ink-muted)',
             }}
           >
-            <Keyboard className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+            <Keyboard className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
           </button>
 
           <button
@@ -978,24 +1010,27 @@ export function App() {
             onClick={() => void handleOpenIssues()}
             title={issuesUrl ? `反馈建议 / Issues (${issuesUrl})` : '反馈建议 / GitHub Issues'}
             aria-label="打开反馈 Issues 页面"
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-md border transition-colors"
-            style={{
-              borderColor: 'var(--paper-border)',
-              color: 'var(--paper-ink-muted)',
-            }}
+            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+            style={{ color: 'var(--paper-ink-muted)' }}
           >
-            <MessageSquarePlus className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+            <MessageSquarePlus className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
           </button>
+
+          <span
+            className="mx-0.5 h-3.5 w-px shrink-0"
+            style={{ backgroundColor: 'var(--paper-border-strong)' }}
+            aria-hidden="true"
+          />
 
           <button
             type="button"
             onClick={() => void desktopAPI.windowMinimize()}
             title="最小化"
             aria-label="最小化窗口"
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-md transition-colors hover:opacity-80"
+            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md transition-colors"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
-            <Minus className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
+            <Minus className="h-3.5 w-3.5" strokeWidth={2.1} aria-hidden="true" />
           </button>
 
           <button
@@ -1003,10 +1038,10 @@ export function App() {
             onClick={() => void handleCloseWindow()}
             title="关闭"
             aria-label="关闭窗口"
-            className="flex h-[22px] w-[22px] items-center justify-center rounded-md transition-colors hover:opacity-80"
+            className="hover-danger flex h-6 w-6 items-center justify-center rounded-md transition-colors"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
-            <X className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
+            <X className="h-3.5 w-3.5" strokeWidth={2.1} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -1029,90 +1064,42 @@ export function App() {
             className="shrink-0 space-y-1.5 border-b px-3 py-2"
             style={{ borderColor: 'var(--paper-border)' }}
           >
-            {/* Row 1: Project Selector + Agent Identity + Refresh */}
+            {/* Row 1: Custom Project Selector + Agent Identity Popover + Refresh */}
             <div className="flex items-center gap-1.5">
-              <div className="relative flex min-w-0 flex-1 items-center">
-                <FolderGit2
-                  className="pointer-events-none absolute left-2 h-3.5 w-3.5 shrink-0"
-                  strokeWidth={1.9}
-                  style={{ color: 'var(--paper-accent)' }}
-                  aria-hidden="true"
-                />
-                <select
-                  aria-label="选择项目"
-                  value={selectedProjectKey}
-                  onChange={(e) => void handleSelectProject(e.target.value)}
-                  title={selectedProjectKey}
-                  className="w-full rounded-lg border py-1 pr-2 pl-7 text-xs font-medium outline-none"
-                  style={{
-                    backgroundColor: 'var(--paper-card)',
-                    borderColor: 'var(--paper-border-strong)',
-                    color: 'var(--paper-ink)',
-                  }}
-                >
-                  {projectOptions.map((p) => {
-                    const pending =
-                      p.open_count + (p.waiting_count ?? 0) + p.in_progress_count;
-                    return (
-                      <option key={p.project_key} value={p.project_key}>
-                        {p.project_name} ({pending}/{p.total_count})
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-
-              {editingAgent ? (
-                <form onSubmit={handleSaveAgent} className="flex shrink-0 items-center gap-1">
-                  <input
-                    type="text"
-                    value={agentDraft}
-                    onChange={(e) => setAgentDraft(e.target.value)}
-                    className="font-mono-tabular w-24 rounded border px-1.5 py-0.5 text-[10.5px] outline-none"
-                    style={{
-                      backgroundColor: 'var(--paper-card)',
-                      borderColor: 'var(--paper-accent)',
-                      color: 'var(--paper-ink)',
-                    }}
-                    aria-label="当前操作身份"
-                    autoFocus
+              <CustomSelect
+                ariaLabel="选择项目"
+                title={selectedProjectKey}
+                value={selectedProjectKey}
+                options={projectSelectOptions}
+                onChange={(val) => void handleSelectProject(val)}
+                icon={
+                  <FolderGit2
+                    className="h-3.5 w-3.5 shrink-0"
+                    strokeWidth={1.9}
+                    style={{ color: 'var(--paper-accent)' }}
+                    aria-hidden="true"
                   />
-                  <button
-                    type="submit"
-                    className="rounded px-1.5 py-0.5 text-[10.5px] font-medium text-white"
-                    style={{ backgroundColor: 'var(--paper-accent)' }}
-                  >
-                    确定
-                  </button>
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAgentDraft(agentId);
-                    setEditingAgent(true);
-                  }}
-                  title="点击修改当前桌面操作 Agent 身份"
-                  className="font-mono-tabular inline-flex max-w-[116px] shrink-0 items-center gap-1 truncate rounded-lg border px-2 py-1 text-[10.5px]"
-                  style={{
-                    borderColor: 'var(--paper-border)',
-                    backgroundColor: 'var(--paper-card)',
-                    color: 'var(--paper-ink-muted)',
-                  }}
-                >
-                  <UserCog className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                  <span className="truncate">{agentId}</span>
-                </button>
-              )}
+                }
+                size="sm"
+                align="left"
+                menuMinWidth={248}
+                className="min-w-0 flex-1"
+              />
+
+              <AgentIdentityPopover
+                agentId={agentId}
+                knownAgents={knownAgents}
+                onSave={handleSaveAgent}
+              />
 
               <button
                 type="button"
                 onClick={() => void handleManualRefresh()}
                 title="刷新时间轴"
                 aria-label="刷新时间轴"
-                className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg border transition-colors"
+                className="hover-surface flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors"
                 style={{
-                  borderColor: 'var(--paper-border)',
+                  borderColor: 'var(--paper-border-strong)',
                   backgroundColor: 'var(--paper-card)',
                   color: 'var(--paper-ink-muted)',
                 }}
@@ -1151,7 +1138,7 @@ export function App() {
                       key={key}
                       type="button"
                       onClick={() => setFilterMode(key)}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium whitespace-nowrap transition-colors"
+                      className="hover-surface inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium whitespace-nowrap transition-colors"
                       style={
                         selected
                           ? isWaitingPill
@@ -1195,7 +1182,7 @@ export function App() {
                   }}
                   title="搜索待办 (/)"
                   aria-label="搜索待办"
-                  className="flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
+                  className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
                   style={
                     searchOpen || searchQuery
                       ? {
@@ -1204,7 +1191,8 @@ export function App() {
                           color: 'var(--paper-accent)',
                         }
                       : {
-                          borderColor: 'var(--paper-border)',
+                          borderColor: 'var(--paper-border-strong)',
+                          backgroundColor: 'var(--paper-card)',
                           color: 'var(--paper-ink-muted)',
                         }
                   }
@@ -1212,51 +1200,38 @@ export function App() {
                   <Search className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
                 </button>
 
-                <div className="relative flex items-center">
-                  <Bot
-                    className="pointer-events-none absolute left-1.5 h-2.5 w-2.5 shrink-0"
-                    strokeWidth={2}
-                    style={{
-                      color:
-                        agentFilter !== 'all' ? 'var(--paper-accent)' : 'var(--paper-ink-faint)',
-                    }}
-                    aria-hidden="true"
-                  />
-                  <select
-                    aria-label="按 Agent 筛选"
-                    value={agentFilter}
-                    onChange={(e) => setAgentFilter(e.target.value as AgentFilterMode)}
-                    className="h-6 max-w-[128px] rounded-md border py-0 pr-1.5 pl-5 text-[10.5px] outline-none"
-                    style={{
-                      backgroundColor:
-                        agentFilter !== 'all' ? 'var(--paper-accent-soft)' : 'var(--paper-card)',
-                      borderColor:
-                        agentFilter !== 'all' ? 'var(--paper-accent-ring)' : 'var(--paper-border)',
-                      color:
-                        agentFilter !== 'all' ? 'var(--paper-accent)' : 'var(--paper-ink-muted)',
-                    }}
-                  >
-                    <option value="all">全部 Agent</option>
-                    <option value="mine">我的 ({agentId})</option>
-                    <option value="unclaimed">待认领</option>
-                    {ownerAgents
-                      .filter((a) => a !== agentId)
-                      .map((a) => (
-                        <option key={a} value={a}>
-                          @{a}
-                        </option>
-                      ))}
-                  </select>
-                </div>
+                <CustomSelect
+                  ariaLabel="按 Agent 筛选"
+                  value={agentFilter}
+                  options={agentSelectOptions}
+                  onChange={(val) => setAgentFilter(val as AgentFilterMode)}
+                  icon={
+                    <Bot
+                      className="h-2.5 w-2.5 shrink-0"
+                      strokeWidth={2}
+                      style={{
+                        color:
+                          agentFilter !== 'all' ? 'var(--paper-accent)' : 'var(--paper-ink-faint)',
+                      }}
+                      aria-hidden="true"
+                    />
+                  }
+                  size="xs"
+                  align="right"
+                  activeTint={agentFilter !== 'all'}
+                  menuMinWidth={172}
+                  className="max-w-[126px]"
+                />
 
                 <button
                   type="button"
                   onClick={() => void handleCopyChecklist()}
                   title="复制当前项目未完成 Markdown 清单（供 AI 续跑）"
                   aria-label="复制未完成清单"
-                  className="flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
+                  className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
                   style={{
-                    borderColor: 'var(--paper-border)',
+                    borderColor: 'var(--paper-border-strong)',
+                    backgroundColor: 'var(--paper-card)',
                     color: 'var(--paper-ink-muted)',
                   }}
                 >
@@ -1268,10 +1243,10 @@ export function App() {
             {/* Collapsible Inline Search Input */}
             {searchOpen && (
               <div
-                className="flex items-center gap-1.5 rounded-lg border px-2 py-1"
+                className="input-shell flex items-center gap-1.5 rounded-lg border px-2 py-1"
                 style={{
                   backgroundColor: 'var(--paper-card)',
-                  borderColor: 'var(--paper-accent-ring)',
+                  borderColor: 'var(--paper-border-strong)',
                 }}
               >
                 <Search
@@ -1294,7 +1269,7 @@ export function App() {
                   }}
                   placeholder="搜索标题、备注或 Agent..."
                   aria-label="搜索关键词"
-                  className="min-w-0 flex-1 bg-transparent text-[11px] outline-none"
+                  className="bare-input min-w-0 flex-1 bg-transparent text-[11px] outline-none"
                   style={{ color: 'var(--paper-ink)' }}
                 />
                 {searchQuery && (
@@ -1496,7 +1471,7 @@ export function App() {
               type="button"
               onClick={() => void handleOpenIssues()}
               title={issuesUrl ? `打开 GitHub Issues: ${issuesUrl}` : '反馈问题 / GitHub Issues'}
-              className="no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors hover:opacity-85"
+              className="hover-surface no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors"
               style={{
                 borderColor: 'var(--paper-border-strong)',
                 backgroundColor: 'var(--paper-card)',

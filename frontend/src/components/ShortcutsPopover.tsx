@@ -55,7 +55,7 @@ export const ShortcutsPopover: React.FC<ShortcutsPopoverProps> = ({ open, onClos
             type="button"
             onClick={onClose}
             aria-label="关闭快捷键面板"
-            className="flex h-5 w-5 items-center justify-center rounded hover:opacity-75"
+            className="hover-surface flex h-5 w-5 items-center justify-center rounded-md transition-colors"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
             <X className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />

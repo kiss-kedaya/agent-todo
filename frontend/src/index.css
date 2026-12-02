@@ -6,9 +6,13 @@
     --paper-bg: #fbf8f1;
     --paper-card: #fffdf8;
     --paper-card-done: #f3ede0;
-    --paper-elevated: #f4ede0;
-    --paper-border: #e5dbc3;
-    --paper-border-strong: #d2c19c;
+    --paper-elevated: #f3ecde;
+    --paper-meta-bg: rgba(243, 236, 222, 0.52);
+    --paper-popover-bg: #fffefb;
+    --paper-hover: rgba(31, 27, 22, 0.055);
+    --paper-hover-strong: rgba(31, 27, 22, 0.09);
+    --paper-border: #e6dcc6;
+    --paper-border-strong: #d5c5a2;
     --paper-ink: #1f1b16;
     --paper-ink-muted: #645b4f;
     --paper-ink-faint: #8b8071;
@@ -26,12 +30,13 @@
     --paper-tape: linear-gradient(
       90deg,
       rgba(217, 119, 6, 0.18) 0%,
-      rgba(245, 158, 11, 0.36) 50%,
+      rgba(245, 158, 11, 0.38) 50%,
       rgba(217, 119, 6, 0.18) 100%
     );
     --paper-dot: rgba(154, 134, 98, 0.12);
-    --paper-shadow: 0 1px 2px rgba(31, 27, 22, 0.05), 0 4px 12px rgba(102, 76, 36, 0.045);
+    --paper-shadow: 0 1px 2px rgba(31, 27, 22, 0.045), 0 4px 12px rgba(102, 76, 36, 0.04);
     --paper-shadow-hover: 0 3px 10px rgba(31, 27, 22, 0.08), 0 6px 16px rgba(102, 76, 36, 0.06);
+    --paper-popover-shadow: 0 10px 28px -6px rgba(31, 27, 22, 0.14), 0 4px 10px -2px rgba(31, 27, 22, 0.06);
     --paper-danger: #b91c1c;
     --paper-danger-soft: rgba(185, 28, 28, 0.10);
     --paper-toast-bg: #1f1b16;
@@ -43,6 +48,10 @@
     --paper-card: #1d212b;
     --paper-card-done: #171a22;
     --paper-elevated: #242936;
+    --paper-meta-bg: rgba(22, 25, 32, 0.55);
+    --paper-popover-bg: #222735;
+    --paper-hover: rgba(255, 255, 255, 0.065);
+    --paper-hover-strong: rgba(255, 255, 255, 0.11);
     --paper-border: #2a3040;
     --paper-border-strong: #3d465b;
     --paper-ink: #edeae2;
@@ -50,7 +59,7 @@
     --paper-ink-faint: #6c7587;
     --paper-accent: #f59e0b;
     --paper-accent-soft: rgba(245, 158, 11, 0.15);
-    --paper-accent-ring: rgba(245, 158, 11, 0.32);
+    --paper-accent-ring: rgba(245, 158, 11, 0.34);
     --paper-waiting: #a78bfa;
     --paper-waiting-soft: rgba(167, 139, 250, 0.14);
     --paper-waiting-ring: rgba(167, 139, 250, 0.32);
@@ -68,8 +77,9 @@
     --paper-dot: rgba(148, 163, 184, 0.08);
     --paper-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
     --paper-shadow-hover: 0 4px 14px rgba(0, 0, 0, 0.42);
+    --paper-popover-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.56), 0 4px 12px -2px rgba(0, 0, 0, 0.36);
     --paper-danger: #f87171;
-    --paper-danger-soft: rgba(248, 113, 113, 0.12);
+    --paper-danger-soft: rgba(248, 113, 113, 0.14);
     --paper-toast-bg: #262c3a;
     --paper-toast-ink: #edeae2;
   }
@@ -102,6 +112,11 @@
     outline: 1.5px solid var(--paper-accent);
     outline-offset: 1px;
   }
+
+  input.bare-input:focus-visible,
+  textarea.bare-input:focus-visible {
+    outline: none;
+  }
 }
 
 .sticky-paper-surface {
@@ -122,6 +137,32 @@
 
 .no-drag {
   --wails-draggable: no-drag;
+}
+
+.hover-surface {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.hover-surface:hover:not(:disabled) {
+  background-color: var(--paper-hover) !important;
+}
+
+.hover-danger {
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.hover-danger:hover:not(:disabled) {
+  background-color: var(--paper-danger-soft) !important;
+  color: var(--paper-danger) !important;
+}
+
+.input-shell {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.input-shell:focus-within {
+  border-color: var(--paper-accent) !important;
+  box-shadow: 0 0 0 2px var(--paper-accent-soft);
 }
 
 /* Slim custom scrollbar suited to narrow sticky notes */
@@ -154,6 +195,17 @@
   }
 }
 
+@keyframes popoverIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes toastSlideUp {
   0% {
     opacity: 0;
@@ -176,6 +228,10 @@
 
 .animate-check-pop {
   animation: checkPop 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-popover-in {
+  animation: popoverIn 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-toast-in {
