@@ -238,15 +238,15 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' \
-            '## Kedaya Project Todo — Cross-Platform Desktop Sticky Note + MCP / Skills / Pre-Reply Hooks' \
+            '## Kedaya Project Todo — 跨平台极简桌面 Todo 便签 + MCP / Skills / 回复前 Hooks' \
             '' \
-            '### One-Sentence AI Install Prompt (Direct from GitHub)' \
+            '### 一句话让 AI 从 GitHub 自动安装配置' \
             '' \
-            'Paste this into **Claude Code / Codex / Gemini CLI / Antigravity / Cursor**:' \
+            '直接复制发给 **Claude Code / Codex / Gemini CLI / Antigravity / Cursor**：' \
             '' \
             '> 请从 GitHub 安装并配置 https://github.com/kiss-kedaya/agent-todo ：阅读 https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/skills/project-todo/SKILL.md ，按当前系统运行对应的 GitHub 一键安装脚本，帮我配好桌面 Todo 小便签、MCP、Skill 和回复前 Hook（不要破坏我已有的配置）。' \
             '' \
-            '### One-Line Terminal Install (No Go / Node Required)' \
+            '### 终端一行安装（免装 Go / Node，自动 SHA256 校验）' \
             '' \
             '- **Windows (PowerShell)**:' \
             '  ```powershell' \
@@ -257,11 +257,16 @@ jobs:
             '  curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash' \
             '  ```' \
             '' \
+            '### 本版亮点 / Highlights' \
+            '- **内置 GitHub 更新提醒与一键拉取热更新**：启动后台静默检测 Releases，有新版本时底栏轻点亮起提示，点击即可从 GitHub 拉取压缩包、校验 SHA256 并平滑替换重启。' \
+            '- **Design Engineering 级 UI 精雕**：全面遵循 `emil-design-eng` / `apple-design` / `frontend-design` / `break-ui` 标准——锚点 `transform-origin` 浮层、全按钮按压微反馈、Sonner 悬停暂停撤销 Toast、分段筛选槽、卡片左缘状态色条、滚动边缘渐隐与 320px 极窄视口防爆框保护。' \
+            '- **双语图文文档**：`README.md` 默认简体中文 + 高保真双主题/浮层/迷你模式截图画廊，配套 `README.en.md` 英文版入口。' \
+            '' \
             '### Prebuilt Assets' \
             '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \
             '- `agent-todo-darwin-arm64.tar.gz` — macOS Apple Silicon (`Kedaya Todo.app`, `todo-desktop`, `todo-mcp`, `todo-cli`)' \
             '- `agent-todo-darwin-amd64.tar.gz` — macOS Intel (`Kedaya Todo.app`, `todo-desktop`, `todo-mcp`, `todo-cli`)' \
-            '- `checksums.txt` — SHA256 checksums verified automatically by the installer scripts' \
+            '- `checksums.txt` — SHA256 checksums verified automatically by the installer & built-in updater' \
             > release-notes.md
 
           if gh release view "$TAG" >/dev/null 2>&1; then
