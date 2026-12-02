@@ -21,6 +21,8 @@ frontend/src/wailsjs/
 desktop-prefs.json
 *.log
 *.bak*
+*.old
+.update-stage*/
 
 # OS, editor, environment & local agent state
 .DS_Store

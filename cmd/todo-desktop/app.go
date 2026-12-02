@@ -19,7 +19,7 @@ const defaultPollInterval = 400 * time.Millisecond
 
 // Build-time injectable repository metadata (override via -ldflags "-X main.AppVersion=...").
 var (
-	AppVersion     = "0.1.1"
+	AppVersion     = "0.1.2"
 	DefaultRepoURL = "https://github.com/kiss-kedaya/agent-todo"
 )
 
@@ -142,6 +142,8 @@ func NewApp(st *store.Store, projectPath string, agentID string) (*App, error) {
 
 // Startup is invoked by Wails when the desktop window is initialized.
 func (a *App) Startup(ctx context.Context) {
+	CleanupStaleUpdateFiles("")
+
 	a.mu.Lock()
 	a.ctx = ctx
 	prefs := a.prefs

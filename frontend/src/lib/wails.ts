@@ -6,6 +6,8 @@ import type {
   ThemeMode,
   Todo,
   TodoEvent,
+  UpdateApplyResult,
+  UpdateInfo,
   UpdateTodoRequest,
 } from '../types/todo';
 
@@ -13,6 +15,9 @@ interface WailsAppBindings {
   GetInitialState(): Promise<InitialState>;
   GetAppInfo(): Promise<AppInfo>;
   OpenIssues(): Promise<string>;
+  CheckForUpdates(): Promise<UpdateInfo>;
+  ApplyUpdate(): Promise<UpdateApplyResult>;
+  OpenReleaseURL(rawURL: string): Promise<void>;
   ListProjects(): Promise<ProjectSummary[]>;
   ListTodos(projectKey: string, includeDone: boolean, ownerFilter: string): Promise<Todo[]>;
   CreateTodo(
@@ -103,6 +108,18 @@ export const desktopAPI = {
 
   openIssues(): Promise<string> {
     return getAppBridge().OpenIssues();
+  },
+
+  checkForUpdates(): Promise<UpdateInfo> {
+    return getAppBridge().CheckForUpdates();
+  },
+
+  applyUpdate(): Promise<UpdateApplyResult> {
+    return getAppBridge().ApplyUpdate();
+  },
+
+  openReleaseURL(rawURL = ''): Promise<void> {
+    return getAppBridge().OpenReleaseURL(rawURL);
   },
 
   listProjects(): Promise<ProjectSummary[]> {

@@ -46,6 +46,28 @@ export interface AppInfo {
   issuesUrl: string;
 }
 
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  publishedAt: string;
+  assetName: string;
+  assetUrl: string;
+  checksumsUrl: string;
+  notes: string;
+  canAutoApply: boolean;
+  checkedAt: string;
+}
+
+export interface UpdateApplyResult {
+  applied: boolean;
+  restarting: boolean;
+  latestVersion: string;
+  updatedFiles: string[];
+  message: string;
+}
+
 export interface DesktopPrefs {
   theme: ThemeMode | string;
   pinned: boolean;

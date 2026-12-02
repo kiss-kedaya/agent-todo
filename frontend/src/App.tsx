@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
   Bot,
   ChevronDown,
   ChevronRight,
@@ -31,7 +32,9 @@ import { MiniStickyView } from './components/MiniStickyView';
 import { QuickCreateBar } from './components/QuickCreateBar';
 import { ShortcutsPopover } from './components/ShortcutsPopover';
 import { TimelineItem } from './components/TimelineItem';
+import { UpdatePopover } from './components/UpdatePopover';
 import {
+  formatCount,
   formatError,
   formatIncompleteChecklistMarkdown,
   formatTodoChecklistItem,
@@ -47,6 +50,7 @@ import type {
   ThemeMode,
   Todo,
   TodoEvent,
+  UpdateInfo,
 } from './types/todo';
 
 const THEME_STORAGE_KEY = 'kedaya_todo_theme';
@@ -58,6 +62,8 @@ interface PendingDeleteEntry {
   todo: Todo;
   force: boolean;
   timerId: number;
+  startedAt: number;
+  remainingMs: number;
 }
 
 interface ToastState {
@@ -105,8 +111,13 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [agentId, setAgentId] = useState('desktop:user');
-  const [appVersion, setAppVersion] = useState('0.1.1');
+  const [appVersion, setAppVersion] = useState('0.1.2');
   const [issuesUrl, setIssuesUrl] = useState('');
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -351,6 +362,61 @@ export function App() {
     }
   };
 
+  const handleCheckUpdates = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setCheckingUpdate(true);
+        setUpdateError(null);
+      }
+      try {
+        const info = await desktopAPI.checkForUpdates();
+        setUpdateInfo(info);
+        if (!silent && !info.hasUpdate) {
+          showInfoToast(`当前已是最新版本 v${info.currentVersion}`, 1800);
+        }
+      } catch (err) {
+        if (!silent) {
+          setUpdateError(formatError(err));
+        }
+      } finally {
+        if (!silent) {
+          setCheckingUpdate(false);
+        }
+      }
+    },
+    [showInfoToast],
+  );
+
+  const handleApplyUpdate = async () => {
+    setApplyingUpdate(true);
+    setUpdateError(null);
+    try {
+      const res = await desktopAPI.applyUpdate();
+      showInfoToast(res.message || `已更新至 v${res.latestVersion}`, 4000);
+      if (!res.restarting) {
+        setApplyingUpdate(false);
+      }
+    } catch (err) {
+      setUpdateError(formatError(err));
+      setApplyingUpdate(false);
+    }
+  };
+
+  const handleOpenRelease = async (rawURL: string) => {
+    try {
+      await desktopAPI.openReleaseURL(rawURL);
+    } catch (err) {
+      setErrorMsg(formatError(err));
+    }
+  };
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void handleCheckUpdates(true);
+    }, 2400);
+    return () => window.clearTimeout(timer);
+  }, [handleCheckUpdates]);
+
   const handleTogglePin = useCallback(async () => {
     try {
       const next = await desktopAPI.setAlwaysOnTop(!pinned);
@@ -567,6 +633,8 @@ export function App() {
       todo,
       force: false,
       timerId: 0,
+      startedAt: Date.now(),
+      remainingMs: UNDO_DELAY_MS,
     };
     entry.timerId = window.setTimeout(() => {
       void commitPendingDelete(entry);
@@ -579,6 +647,24 @@ export function App() {
       kind: 'undo',
       message: `已删除「${todo.title}」`,
     });
+  };
+
+  const handlePauseUndoTimer = () => {
+    const entry = pendingDeleteRef.current;
+    if (!entry || entry.timerId === 0) return;
+    window.clearTimeout(entry.timerId);
+    entry.timerId = 0;
+    const elapsed = Date.now() - entry.startedAt;
+    entry.remainingMs = Math.max(400, entry.remainingMs - elapsed);
+  };
+
+  const handleResumeUndoTimer = () => {
+    const entry = pendingDeleteRef.current;
+    if (!entry || entry.timerId !== 0) return;
+    entry.startedAt = Date.now();
+    entry.timerId = window.setTimeout(() => {
+      void commitPendingDelete(entry);
+    }, entry.remainingMs);
   };
 
   const handleUndoDelete = () => {
@@ -670,7 +756,7 @@ export function App() {
         value: p.project_key,
         label: p.project_name || p.project_key,
         subtitle: p.project_key !== p.project_name ? p.project_key : undefined,
-        badge: `${pending}/${p.total_count}`,
+        badge: `${formatCount(pending)}/${formatCount(p.total_count)}`,
         dotColor: pending > 0 ? 'var(--paper-accent)' : 'var(--paper-done)',
       };
     });
@@ -866,22 +952,22 @@ export function App() {
       {/* Subtle Top Sticky Tape Accent */}
       <div className="h-1 w-full shrink-0" style={{ background: 'var(--paper-tape)' }} />
 
-      {/* Single Slim Frameless Draggable Header */}
+      {/* Single Slim Translucent Frameless Draggable Header */}
       <header
-        className="drag-region flex shrink-0 items-center justify-between gap-1.5 border-b px-2.5 py-1.5"
+        className="chrome-surface drag-region relative z-20 flex shrink-0 items-center justify-between gap-1.5 border-b px-2.5 py-1.5"
         style={{ borderColor: 'var(--paper-border)' }}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-white"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-white shadow-xs"
             style={{ backgroundColor: 'var(--paper-accent)' }}
             aria-hidden="true"
           >
             <StickyNote className="h-3.5 w-3.5" strokeWidth={2.1} />
           </span>
-          <span className="truncate text-[12px] font-semibold tracking-tight">Kedaya Todo</span>
+          <span className="type-title truncate text-[12px] font-semibold">Kedaya Todo</span>
           <span
-            className={`h-2 w-2 shrink-0 rounded-full transition-transform ${
+            className={`h-2 w-2 shrink-0 rounded-full transition-transform duration-150 ${
               livePulse ? 'scale-125' : 'scale-100'
             }`}
             style={{
@@ -899,7 +985,7 @@ export function App() {
               }}
               title="当前未完成任务数"
             >
-              {counts.active}
+              {formatCount(counts.active)}
             </span>
           )}
         </div>
@@ -910,7 +996,7 @@ export function App() {
             onClick={() => void handleTogglePin()}
             title={pinned ? '取消桌面置顶 (P)' : '固定到桌面最前 (P)'}
             aria-label={pinned ? '取消桌面置顶' : '固定到桌面最前'}
-            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
+            className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md border"
             style={
               pinned
                 ? {
@@ -937,7 +1023,7 @@ export function App() {
             onClick={() => void handleToggleMiniMode()}
             title={miniMode ? '展开完整便签 (M)' : '切换迷你便签模式 (M)'}
             aria-label={miniMode ? '展开完整便签' : '切换迷你便签模式'}
-            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
+            className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md border"
             style={
               miniMode
                 ? {
@@ -964,7 +1050,7 @@ export function App() {
             onClick={() => void handleCycleOpacity()}
             title={`切换窗口透明度（当前 ${opacityPct}%）`}
             aria-label={`窗口透明度 ${opacityPct}%`}
-            className="hover-surface font-mono-tabular flex h-6 items-center gap-0.5 rounded-md border px-1.5 text-[10px] font-medium transition-colors"
+            className="hover-surface pressable font-mono-tabular flex h-6 items-center gap-0.5 rounded-md border px-1.5 text-[10px] font-medium"
             style={{
               borderColor: opacity < 0.99 ? 'var(--paper-accent-ring)' : 'transparent',
               backgroundColor: opacity < 0.99 ? 'var(--paper-accent-soft)' : 'transparent',
@@ -980,7 +1066,7 @@ export function App() {
             onClick={() => void handleToggleTheme()}
             title={theme === 'paper' ? '切换到暗黑石墨主题 (T)' : '切换到暖纸便签主题 (T)'}
             aria-label="切换主题"
-            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+            className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
             {theme === 'paper' ? (
@@ -990,27 +1076,29 @@ export function App() {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShortcutsOpen((prev) => !prev)}
-            title="快捷键说明 (?)"
-            aria-label="快捷键说明"
-            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
-            style={{
-              borderColor: shortcutsOpen ? 'var(--paper-accent-ring)' : 'transparent',
-              backgroundColor: shortcutsOpen ? 'var(--paper-accent-soft)' : 'transparent',
-              color: shortcutsOpen ? 'var(--paper-accent)' : 'var(--paper-ink-muted)',
-            }}
-          >
-            <Keyboard className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
-          </button>
+          {!miniMode && (
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen((prev) => !prev)}
+              title="快捷键说明 (?)"
+              aria-label="快捷键说明"
+              className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md border"
+              style={{
+                borderColor: shortcutsOpen ? 'var(--paper-accent-ring)' : 'transparent',
+                backgroundColor: shortcutsOpen ? 'var(--paper-accent-soft)' : 'transparent',
+                color: shortcutsOpen ? 'var(--paper-accent)' : 'var(--paper-ink-muted)',
+              }}
+            >
+              <Keyboard className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => void handleOpenIssues()}
             title={issuesUrl ? `反馈建议 / Issues (${issuesUrl})` : '反馈建议 / GitHub Issues'}
             aria-label="打开反馈 Issues 页面"
-            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+            className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
             <MessageSquarePlus className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
@@ -1027,7 +1115,7 @@ export function App() {
             onClick={() => void desktopAPI.windowMinimize()}
             title="最小化"
             aria-label="最小化窗口"
-            className="hover-surface flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+            className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
             <Minus className="h-3.5 w-3.5" strokeWidth={2.1} aria-hidden="true" />
@@ -1038,7 +1126,7 @@ export function App() {
             onClick={() => void handleCloseWindow()}
             title="关闭"
             aria-label="关闭窗口"
-            className="hover-danger flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+            className="hover-danger pressable-icon flex h-6 w-6 items-center justify-center rounded-md"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
             <X className="h-3.5 w-3.5" strokeWidth={2.1} aria-hidden="true" />
@@ -1061,7 +1149,7 @@ export function App() {
         <>
           {/* Compact Controls Bar */}
           <section
-            className="shrink-0 space-y-1.5 border-b px-3 py-2"
+            className="chrome-surface relative z-30 shrink-0 space-y-1.5 border-b px-3 py-2"
             style={{ borderColor: 'var(--paper-border)' }}
           >
             {/* Row 1: Custom Project Selector + Agent Identity Popover + Refresh */}
@@ -1097,7 +1185,7 @@ export function App() {
                 onClick={() => void handleManualRefresh()}
                 title="刷新时间轴"
                 aria-label="刷新时间轴"
-                className="hover-surface flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors"
+                className="hover-surface pressable-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
                 style={{
                   borderColor: 'var(--paper-border-strong)',
                   backgroundColor: 'var(--paper-card)',
@@ -1120,36 +1208,39 @@ export function App() {
               onCreate={handleQuickCreate}
             />
 
-            {/* Row 3: Status Filter Pills + Search / Agent Filter / Copy Checklist */}
+            {/* Row 3: Recessed Segmented Status Track + Search / Agent Filter / Copy Checklist */}
             <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex flex-wrap items-center gap-1">
+              <div
+                className="flex flex-wrap items-center gap-0.5 rounded-lg p-0.5"
+                style={{ backgroundColor: 'var(--paper-elevated)' }}
+                role="tablist"
+                aria-label="状态筛选"
+              >
                 {(
                   [
-                    { key: 'all', label: `全部 ${counts.all}` },
-                    { key: 'active', label: `未完成 ${counts.active}` },
-                    { key: 'waiting', label: `待确认 ${counts.waiting}` },
-                    { key: 'done', label: `已完成 ${counts.done}` },
+                    { key: 'all', name: '全部', count: counts.all },
+                    { key: 'active', name: '未完成', count: counts.active },
+                    { key: 'waiting', name: '待确认', count: counts.waiting },
+                    { key: 'done', name: '已完成', count: counts.done },
                   ] as const
-                ).map(({ key, label }) => {
+                ).map(({ key, name, count }) => {
                   const selected = filterMode === key;
                   const isWaitingPill = key === 'waiting';
                   return (
                     <button
                       key={key}
                       type="button"
+                      role="tab"
+                      aria-selected={selected}
                       onClick={() => setFilterMode(key)}
-                      className="hover-surface inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium whitespace-nowrap transition-colors"
+                      className="pressable inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[10.5px] font-medium whitespace-nowrap"
                       style={
                         selected
-                          ? isWaitingPill
-                            ? {
-                                backgroundColor: 'var(--paper-waiting-soft)',
-                                color: 'var(--paper-waiting)',
-                              }
-                            : {
-                                backgroundColor: 'var(--paper-accent-soft)',
-                                color: 'var(--paper-accent)',
-                              }
+                          ? {
+                              backgroundColor: 'var(--paper-card)',
+                              color: isWaitingPill ? 'var(--paper-waiting)' : 'var(--paper-accent)',
+                              boxShadow: 'var(--paper-chip-shadow)',
+                            }
                           : {
                               backgroundColor: 'transparent',
                               color: 'var(--paper-ink-muted)',
@@ -1162,7 +1253,10 @@ export function App() {
                           style={{ backgroundColor: 'var(--paper-amber)' }}
                         />
                       )}
-                      <span>{label}</span>
+                      <span>{name}</span>
+                      <span className="font-mono-tabular text-[9.5px] opacity-80">
+                        {formatCount(count)}
+                      </span>
                     </button>
                   );
                 })}
@@ -1182,7 +1276,7 @@ export function App() {
                   }}
                   title="搜索待办 (/)"
                   aria-label="搜索待办"
-                  className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
+                  className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md border"
                   style={
                     searchOpen || searchQuery
                       ? {
@@ -1228,7 +1322,7 @@ export function App() {
                   onClick={() => void handleCopyChecklist()}
                   title="复制当前项目未完成 Markdown 清单（供 AI 续跑）"
                   aria-label="复制未完成清单"
-                  className="hover-surface flex h-6 w-6 items-center justify-center rounded-md border transition-colors"
+                  className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md border"
                   style={{
                     borderColor: 'var(--paper-border-strong)',
                     backgroundColor: 'var(--paper-card)',
@@ -1277,7 +1371,7 @@ export function App() {
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="清空搜索"
-                    className="rounded p-0.5 hover:opacity-75"
+                    className="pressable-icon rounded p-0.5 hover:opacity-75"
                     style={{ color: 'var(--paper-ink-faint)' }}
                   >
                     <X className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
@@ -1298,180 +1392,263 @@ export function App() {
                 color: 'var(--paper-danger)',
               }}
             >
-              <span className="min-w-0 flex-1 break-words">{errorMsg}</span>
+              <span className="wrap-anywhere min-w-0 flex-1">{errorMsg}</span>
               <button
                 type="button"
                 onClick={() => setErrorMsg(null)}
-                className="shrink-0 font-medium underline"
+                className="pressable shrink-0 font-medium underline"
               >
                 关闭
               </button>
             </div>
           )}
 
-          {/* Main Vertical Daily-Grouped Timeline List */}
-          <main className="sticky-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-2.5">
-            {loading ? (
-              <div className="space-y-2.5 py-2" aria-label="加载中">
-                {[0, 1, 2].map((i) => (
-                  <div
-                    key={i}
-                    className="h-20 animate-pulse rounded-xl border"
-                    style={{
-                      backgroundColor: 'var(--paper-card)',
-                      borderColor: 'var(--paper-border)',
-                    }}
-                  />
-                ))}
-              </div>
-            ) : visibleTodos.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-                <div
-                  className="w-full max-w-[270px] rounded-xl border border-dashed p-4"
-                  style={{
-                    borderColor: 'var(--paper-border-strong)',
-                    backgroundColor: 'var(--paper-card)',
-                  }}
-                >
-                  <p className="text-xs font-medium" style={{ color: 'var(--paper-ink)' }}>
-                    {activeTodos.length === 0
-                      ? '当前项目暂无待办事项'
-                      : '当前筛选条件下没有匹配待办'}
-                  </p>
-                  <p
-                    className="mt-1 text-[11px] leading-relaxed"
-                    style={{ color: 'var(--paper-ink-faint)' }}
-                  >
-                    {activeTodos.length === 0
-                      ? '在上方输入框直接回车即可创建，支持 @agent 指定归属，或由 AI 通过 MCP 自动写入。'
-                      : '可按快捷键 1 查看全部，或清除搜索与 Agent 筛选。'}
-                  </p>
-                  {activeTodos.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => quickInputRef.current?.focus()}
-                      className="mt-3 inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium text-white"
-                      style={{ backgroundColor: 'var(--paper-accent)' }}
-                    >
-                      <span>聚焦快速新建 (N)</span>
-                    </button>
-                  )}
+          {/* Main Vertical Daily-Grouped Timeline List with Soft Scroll-Edge Masks */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              className="pointer-events-none absolute top-0 right-1.5 left-0 z-10 h-3"
+              style={{ background: 'var(--paper-fade-top)' }}
+              aria-hidden="true"
+            />
+            <main className="sticky-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-2.5">
+              {loading ? (
+                <div className="space-y-2.5 py-2" aria-label="加载中">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="h-20 animate-pulse rounded-xl border"
+                      style={{
+                        backgroundColor: 'var(--paper-card)',
+                        borderColor: 'var(--paper-border)',
+                      }}
+                    />
+                  ))}
                 </div>
-              </div>
-            ) : (
-              <div className="flex flex-col">
-                {groupedTimeline.map((group, groupIdx) => {
-                  const isEarlier = group.key === 'earlier';
-                  const collapsed = isEarlier && earlierCollapsed;
-                  const isLastGroup = groupIdx === groupedTimeline.length - 1;
-                  return (
-                    <section key={group.key} className="flex flex-col">
-                      {/* Daily Timeline Rail Header */}
-                      <div className="flex items-center gap-2">
-                        <div className="flex w-6 shrink-0 flex-col items-center">
-                          <div
-                            className="h-2 w-0.5"
-                            style={{
-                              backgroundColor:
-                                groupIdx === 0 ? 'transparent' : 'var(--paper-rail)',
-                            }}
-                          />
-                          <div
-                            className="h-2 w-2 rounded-full"
-                            style={{
-                              backgroundColor:
-                                group.key === 'today'
-                                  ? 'var(--paper-accent)'
-                                  : 'var(--paper-border-strong)',
-                            }}
-                          />
-                          <div
-                            className="h-2 w-0.5"
-                            style={{
-                              backgroundColor:
-                                collapsed && isLastGroup ? 'transparent' : 'var(--paper-rail)',
-                            }}
-                          />
-                        </div>
-
-                        {isEarlier ? (
-                          <button
-                            type="button"
-                            onClick={() => setEarlierCollapsed((prev) => !prev)}
-                            className="my-1 flex flex-1 items-center gap-1.5 text-left text-[10.5px] font-semibold tracking-wide"
-                            style={{ color: 'var(--paper-ink-muted)' }}
-                          >
-                            {collapsed ? (
-                              <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={2.2} />
-                            ) : (
-                              <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2.2} />
-                            )}
-                            <span>
-                              {group.label} · {group.items.length}
-                            </span>
-                            <span
-                              className="h-px flex-1"
-                              style={{ backgroundColor: 'var(--paper-border)' }}
+              ) : visibleTodos.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+                  <div
+                    className="w-full max-w-[270px] rounded-xl border border-dashed p-4"
+                    style={{
+                      borderColor: 'var(--paper-border-strong)',
+                      backgroundColor: 'var(--paper-card)',
+                    }}
+                  >
+                    <p className="text-xs font-medium" style={{ color: 'var(--paper-ink)' }}>
+                      {activeTodos.length === 0
+                        ? '当前项目暂无待办事项'
+                        : '当前筛选条件下没有匹配待办'}
+                    </p>
+                    <p
+                      className="mt-1 text-[11px] leading-relaxed"
+                      style={{ color: 'var(--paper-ink-faint)' }}
+                    >
+                      {activeTodos.length === 0
+                        ? '在上方输入框直接回车即可创建，支持 @agent 指定归属，或由 AI 通过 MCP 自动写入。'
+                        : '可按快捷键 1 查看全部，或清除搜索与 Agent 筛选。'}
+                    </p>
+                    {activeTodos.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => quickInputRef.current?.focus()}
+                        className="pressable mt-3 inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium text-white"
+                        style={{ backgroundColor: 'var(--paper-accent)' }}
+                      >
+                        <span>聚焦快速新建 (N)</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col pb-1">
+                  {groupedTimeline.map((group, groupIdx) => {
+                    const isEarlier = group.key === 'earlier';
+                    const collapsed = isEarlier && earlierCollapsed;
+                    const isLastGroup = groupIdx === groupedTimeline.length - 1;
+                    return (
+                      <section key={group.key} className="flex flex-col">
+                        {/* Daily Timeline Rail Header */}
+                        <div className="flex items-center gap-2">
+                          <div className="flex w-6 shrink-0 flex-col items-center">
+                            <div
+                              className="h-2 w-0.5"
+                              style={{
+                                backgroundColor:
+                                  groupIdx === 0 ? 'transparent' : 'var(--paper-rail)',
+                              }}
                             />
-                          </button>
-                        ) : (
-                          <div
-                            className="my-1 flex flex-1 items-center gap-1.5 text-[10.5px] font-semibold tracking-wide"
-                            style={{ color: 'var(--paper-ink-muted)' }}
-                          >
-                            <span>
-                              {group.label} · {group.items.length}
-                            </span>
-                            <span
-                              className="h-px flex-1"
-                              style={{ backgroundColor: 'var(--paper-border)' }}
+                            <div
+                              className="h-2 w-2 rounded-full"
+                              style={{
+                                backgroundColor:
+                                  group.key === 'today'
+                                    ? 'var(--paper-accent)'
+                                    : 'var(--paper-border-strong)',
+                              }}
+                            />
+                            <div
+                              className="h-2 w-0.5"
+                              style={{
+                                backgroundColor:
+                                  collapsed && isLastGroup ? 'transparent' : 'var(--paper-rail)',
+                              }}
                             />
                           </div>
-                        )}
-                      </div>
 
-                      {!collapsed &&
-                        group.items.map((todo, itemIdx) => (
-                          <TimelineItem
-                            key={todo.id}
-                            todo={todo}
-                            isFirst={false}
-                            isLast={isLastGroup && itemIdx === group.items.length - 1}
-                            currentAgentId={agentId}
-                            busy={busy}
-                            onClaim={handleClaim}
-                            onConfirmWaiting={handleConfirmWaiting}
-                            onToggleWaiting={handleToggleWaiting}
-                            onComplete={handleComplete}
-                            onReopen={handleReopen}
-                            onUpdate={handleUpdate}
-                            onDelete={handleRequestDelete}
-                            onCopyItem={handleCopySingleItem}
-                            onLoadEvents={handleLoadEvents}
-                          />
-                        ))}
-                    </section>
-                  );
-                })}
-              </div>
-            )}
-          </main>
+                          {isEarlier ? (
+                            <button
+                              type="button"
+                              onClick={() => setEarlierCollapsed((prev) => !prev)}
+                              className="my-1 flex flex-1 items-center gap-1.5 text-left text-[10.5px] font-semibold tracking-wide"
+                              style={{ color: 'var(--paper-ink-muted)' }}
+                            >
+                              {collapsed ? (
+                                <ChevronRight className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+                              ) : (
+                                <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+                              )}
+                              <span className="font-mono-tabular">
+                                {group.label} · {formatCount(group.items.length)}
+                              </span>
+                              <span
+                                className="h-px flex-1"
+                                style={{ backgroundColor: 'var(--paper-border)' }}
+                              />
+                            </button>
+                          ) : (
+                            <div
+                              className="my-1 flex flex-1 items-center gap-1.5 text-[10.5px] font-semibold tracking-wide"
+                              style={{ color: 'var(--paper-ink-muted)' }}
+                            >
+                              <span className="font-mono-tabular">
+                                {group.label} · {formatCount(group.items.length)}
+                              </span>
+                              <span
+                                className="h-px flex-1"
+                                style={{ backgroundColor: 'var(--paper-border)' }}
+                              />
+                            </div>
+                          )}
+                        </div>
 
-          {/* Slim Sticky-Note Footer */}
+                        {!collapsed &&
+                          group.items.map((todo, itemIdx) => (
+                            <TimelineItem
+                              key={todo.id}
+                              todo={todo}
+                              isFirst={false}
+                              isLast={isLastGroup && itemIdx === group.items.length - 1}
+                              currentAgentId={agentId}
+                              busy={busy}
+                              onClaim={handleClaim}
+                              onConfirmWaiting={handleConfirmWaiting}
+                              onToggleWaiting={handleToggleWaiting}
+                              onComplete={handleComplete}
+                              onReopen={handleReopen}
+                              onUpdate={handleUpdate}
+                              onDelete={handleRequestDelete}
+                              onCopyItem={handleCopySingleItem}
+                              onLoadEvents={handleLoadEvents}
+                            />
+                          ))}
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
+            </main>
+            <div
+              className="pointer-events-none absolute right-1.5 bottom-0 left-0 z-10 h-3"
+              style={{ background: 'var(--paper-fade-bottom)' }}
+              aria-hidden="true"
+            />
+          </div>
+
+          {/* Slim Sticky-Note Footer with GitHub Update Detector & Feedback Entry */}
           <footer
-            className="flex shrink-0 items-center justify-between gap-2 border-t px-3 py-1.5 text-[10.5px]"
+            className={`chrome-surface relative flex shrink-0 items-center justify-between gap-2 border-t px-3 py-1.5 text-[10.5px] ${
+              updateOpen ? 'z-50' : 'z-30'
+            }`}
             style={{
               borderColor: 'var(--paper-border)',
-              backgroundColor: 'var(--paper-bg)',
               color: 'var(--paper-ink-faint)',
             }}
           >
-            <span className="font-mono-tabular">v{appVersion} · 本地 WAL 实时协同</span>
+            <div className="relative flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !updateOpen;
+                  setUpdateOpen(next);
+                  if (next && !updateInfo && !checkingUpdate) {
+                    void handleCheckUpdates(false);
+                  }
+                }}
+                title={
+                  updateInfo?.hasUpdate
+                    ? `发现新版本 v${updateInfo.latestVersion}，点击从 GitHub 拉取更新`
+                    : `当前版本 v${appVersion}，点击检测 GitHub 更新`
+                }
+                aria-label="检测 GitHub 更新"
+                aria-expanded={updateOpen}
+                className="hover-surface pressable no-drag font-mono-tabular inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium"
+                style={
+                  updateInfo?.hasUpdate
+                    ? {
+                        borderColor: 'var(--paper-accent-ring)',
+                        backgroundColor: 'var(--paper-accent-soft)',
+                        color: 'var(--paper-accent)',
+                      }
+                    : {
+                        borderColor: updateOpen ? 'var(--paper-border-strong)' : 'transparent',
+                        backgroundColor: updateOpen ? 'var(--paper-hover)' : 'transparent',
+                        color: 'var(--paper-ink-muted)',
+                      }
+                }
+              >
+                {updateInfo?.hasUpdate ? (
+                  <>
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: 'var(--paper-accent)' }}
+                    />
+                    <ArrowUpCircle className="h-3 w-3 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                    <span>新版本 v{updateInfo.latestVersion}</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpCircle
+                      className={`h-3 w-3 shrink-0 ${checkingUpdate ? 'animate-spin' : ''}`}
+                      strokeWidth={1.9}
+                      aria-hidden="true"
+                    />
+                    <span>v{appVersion}</span>
+                  </>
+                )}
+              </button>
+
+              {!updateInfo?.hasUpdate && (
+                <span className="truncate text-[10px] opacity-80">本地 WAL 协同</span>
+              )}
+
+              <UpdatePopover
+                open={updateOpen}
+                appVersion={appVersion}
+                updateInfo={updateInfo}
+                checking={checkingUpdate}
+                applying={applyingUpdate}
+                updateError={updateError}
+                onClose={() => setUpdateOpen(false)}
+                onCheck={() => void handleCheckUpdates(false)}
+                onApply={() => void handleApplyUpdate()}
+                onOpenRelease={(url) => void handleOpenRelease(url)}
+              />
+            </div>
+
             <button
               type="button"
               onClick={() => void handleOpenIssues()}
               title={issuesUrl ? `打开 GitHub Issues: ${issuesUrl}` : '反馈问题 / GitHub Issues'}
-              className="hover-surface no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors"
+              className="hover-surface pressable no-drag inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium"
               style={{
                 borderColor: 'var(--paper-border-strong)',
                 backgroundColor: 'var(--paper-card)',
@@ -1486,13 +1663,15 @@ export function App() {
         </>
       )}
 
-      {/* Floating Toast (4.5s Deferred-Commit Delete Undo & Action Feedback) */}
+      {/* Interruptible Floating Toast (Sonner-style: pauses Undo countdown on hover) */}
       {toast && (
         <div
           key={toast.id}
           role="status"
           aria-live="polite"
-          className={`no-drag animate-toast-in fixed right-3 left-3 z-40 overflow-hidden rounded-lg border px-2.5 py-1.5 text-[11px] shadow-lg ${
+          onMouseEnter={toast.kind === 'undo' ? handlePauseUndoTimer : undefined}
+          onMouseLeave={toast.kind === 'undo' ? handleResumeUndoTimer : undefined}
+          className={`toast-root toast-enter no-drag fixed right-3 left-3 z-40 overflow-hidden rounded-lg border px-2.5 py-1.5 text-[11px] shadow-lg ${
             miniMode ? 'bottom-2' : 'bottom-10'
           }`}
           style={{
@@ -1508,7 +1687,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleUndoDelete}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
+                  className="pressable inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-semibold"
                   style={{
                     backgroundColor: 'var(--paper-accent)',
                     color: '#ffffff',
@@ -1522,7 +1701,7 @@ export function App() {
                 type="button"
                 onClick={handleDismissToast}
                 aria-label="关闭提示"
-                className="rounded p-0.5 opacity-75 hover:opacity-100"
+                className="pressable-icon rounded p-0.5 opacity-75 hover:opacity-100"
               >
                 <X className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
               </button>
