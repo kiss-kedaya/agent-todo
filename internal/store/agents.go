@@ -18,6 +18,17 @@ type TouchAgentInput struct {
 	ProjectKey string
 }
 
+func normalizeAgentProjectKey(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if pk, _, err := core.ResolveProjectKey(trimmed); err == nil && pk != "" {
+		return pk
+	}
+	return core.CanonicalizePath(trimmed)
+}
+
 // TouchAgent records agentID in the agents table so every distinct AI session
 // automatically appears in the desktop app and CLI for remark assignment.
 // When the agent already exists with matching client and project, TouchAgent
@@ -35,10 +46,7 @@ func (s *Store) TouchAgent(ctx context.Context, in TouchAgentInput) (core.AgentP
 	if client == "" {
 		client = inferAgentClient(agentID)
 	}
-	projKey := strings.TrimSpace(in.ProjectKey)
-	if projKey != "" {
-		projKey = core.CanonicalizePath(projKey)
-	}
+	projKey := normalizeAgentProjectKey(in.ProjectKey)
 
 	if existing, found, err := s.GetAgent(ctx, agentID); err == nil && found {
 		clientMatches := client == "" || existing.Client == client
@@ -139,10 +147,7 @@ func (s *Store) ListAgents(ctx context.Context, projectKey string) ([]core.Agent
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	projKey := strings.TrimSpace(projectKey)
-	if projKey != "" {
-		projKey = core.CanonicalizePath(projKey)
-	}
+	projKey := normalizeAgentProjectKey(projectKey)
 
 	byID := make(map[string]core.AgentProfile)
 
