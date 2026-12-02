@@ -194,6 +194,25 @@ func TestCheckAndApplyUpdateEndToEnd(t *testing.T) {
 	}
 }
 
+func TestBuildRelaunchArgsAndSummarizeHighlights(t *testing.T) {
+	got := buildRelaunchArgs([]string{"--project", "/repo", "--wait-pid", "123", "--wait-pid=456", "--agent", "me"}, 999)
+	want := []string{"--project", "/repo", "--agent", "me", "--wait-pid", "999"}
+	if len(got) != len(want) {
+		t.Fatalf("buildRelaunchArgs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("buildRelaunchArgs[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+
+	body := "## Agent Todo\n### 一句话安装\n> blah\n### 本版亮点 / Highlights\n- **单实例锁修复**：防重开闪退\n- **热更新等待**：不再抢占句柄\n### Prebuilt Assets\n- zip"
+	summary := summarizeReleaseNotes(body)
+	if !strings.Contains(summary, "单实例锁修复") || strings.Contains(summary, "一句话安装") || strings.Contains(summary, "Prebuilt Assets") {
+		t.Fatalf("unexpected summarized highlights:\n%s", summary)
+	}
+}
+
 func buildTestZip(t *testing.T, files map[string][]byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer

@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/kedaya/todo/internal/core"
@@ -19,7 +21,7 @@ const defaultPollInterval = 400 * time.Millisecond
 
 // Build-time injectable repository metadata (override via -ldflags "-X main.AppVersion=...").
 var (
-	AppVersion     = "0.1.3"
+	AppVersion     = "0.1.4"
 	DefaultRepoURL = "https://github.com/kiss-kedaya/agent-todo"
 )
 
@@ -67,12 +69,17 @@ type App struct {
 	agentID            string
 	appInfo            AppInfo
 
-	mu          sync.Mutex
-	ctx         context.Context
-	pinned      bool
-	prefs       DesktopPrefs
-	watchCancel context.CancelFunc
-	watchWG     sync.WaitGroup
+	mu           sync.Mutex
+	ctx          context.Context
+	pinned       bool
+	prefs        DesktopPrefs
+	watchCancel  context.CancelFunc
+	watchWG      sync.WaitGroup
+	tray         *trayController
+	trayActive   atomic.Bool
+	trayNotified atomic.Bool
+	quitting     atomic.Bool
+	windowHidden atomic.Bool
 }
 
 // NewApp constructs an App bound to st, resolving default project and desktop agent identity.
@@ -100,6 +107,22 @@ func NewApp(st *store.Store, projectPath string, agentID string) (*App, error) {
 		pk, pn, err = core.ResolveProjectKey("")
 		if err != nil {
 			return nil, fmt.Errorf("resolve project key: %w", err)
+		}
+		// When launched from Explorer/Start Menu (e.g. C:\Windows\System32) with no
+		// saved lastProjectKey and no todos in CWD, prefer the most recently active
+		// tracked project so the sticky note opens directly onto real tasks.
+		if projects, listErr := st.ListProjects(context.Background()); listErr == nil && len(projects) > 0 {
+			hasCWD := false
+			for _, proj := range projects {
+				if proj.ProjectKey == pk {
+					hasCWD = true
+					break
+				}
+			}
+			if !hasCWD {
+				pk = projects[0].ProjectKey
+				pn = projects[0].ProjectName
+			}
 		}
 	}
 
@@ -165,37 +188,235 @@ func (a *App) Startup(ctx context.Context) {
 			if isWindowPositionValid(prefs.WindowX, prefs.WindowY, prefs.WindowWidth, prefs.WindowHeight, screens) {
 				targetX, targetY := adjustWindowPositionForSet(prefs.WindowX, prefs.WindowY)
 				runtime.WindowSetPosition(ctx, targetX, targetY)
+			} else {
+				runtime.WindowCenter(ctx)
 			}
 		}
 		applyWindowTheme(ctx, prefs.Theme)
 		if prefs.Opacity < 0.999 {
 			_ = setWindowOpacity(windowTitle, prefs.Opacity)
 		}
+
+		// Start native system tray (Windows bottom-right tray / macOS menu bar).
+		if tc := startPlatformTray(a); tc != nil {
+			a.mu.Lock()
+			a.tray = tc
+			a.mu.Unlock()
+			a.trayActive.Store(true)
+			go a.refreshTrayTooltip()
+		}
+
+		// Ensure the sticky note surfaces clearly on initial launch.
+		go func() {
+			time.Sleep(120 * time.Millisecond)
+			bringWindowToFront(windowTitle)
+		}()
 	}
 	a.startWatcher(ctx)
 }
 
-// BeforeClose persists window bounds before Wails destroys the native window handle.
+func (a *App) stopTray() {
+	a.mu.Lock()
+	tc := a.tray
+	a.tray = nil
+	a.mu.Unlock()
+	a.trayActive.Store(false)
+	if tc != nil {
+		tc.Stop()
+	}
+}
+
+func (a *App) refreshTrayTooltip() {
+	a.mu.Lock()
+	tc := a.tray
+	st := a.store
+	a.mu.Unlock()
+	if tc == nil || st == nil {
+		return
+	}
+	projects, err := st.ListProjects(context.Background())
+	if err != nil {
+		return
+	}
+	active, waiting := 0, 0
+	for _, p := range projects {
+		active += p.OpenCount + p.WaitingCount + p.InProgressCount
+		waiting += p.WaitingCount
+	}
+	var tip string
+	switch {
+	case active == 0:
+		tip = "Agent Todo — 当前暂无未完成待办 · 单击显示/隐藏"
+	case waiting > 0:
+		tip = fmt.Sprintf("Agent Todo — %d 项未完成（%d 待确认）· 单击显示/隐藏", active, waiting)
+	default:
+		tip = fmt.Sprintf("Agent Todo — %d 项未完成 · 单击显示/隐藏", active)
+	}
+	tc.SetTooltip(tip)
+}
+
+// ShowAndFocus restores the sticky-note window from tray/minimized state and
+// reliably surfaces it above other applications.
+func (a *App) ShowAndFocus() {
+	a.mu.Lock()
+	ctx := a.ctx
+	pinned := a.pinned
+	prefs := a.prefs
+	a.mu.Unlock()
+	if !hasWailsFrontend(ctx) {
+		return
+	}
+
+	a.windowHidden.Store(false)
+	runtime.WindowUnminimise(ctx)
+	runtime.WindowShow(ctx)
+
+	screens := getEffectiveScreens(ctx)
+	if len(screens) > 0 {
+		x, y := runtime.WindowGetPosition(ctx)
+		w, h := runtime.WindowGetSize(ctx)
+		if !isWindowPositionValid(x, y, w, h, screens) {
+			runtime.WindowCenter(ctx)
+		}
+	}
+
+	// Briefly pulse always-on-top when unpinned so Windows reliably surfaces the
+	// sticky note above full-screen IDEs/browsers even under foreground lock.
+	if !pinned {
+		runtime.WindowSetAlwaysOnTop(ctx, true)
+		runtime.WindowSetAlwaysOnTop(ctx, false)
+	} else {
+		runtime.WindowSetAlwaysOnTop(ctx, true)
+	}
+	bringWindowToFront(windowTitle)
+	if prefs.Opacity < 0.999 {
+		_ = setWindowOpacity(windowTitle, prefs.Opacity)
+	}
+	if hasWailsEvents(ctx) {
+		runtime.EventsEmit(ctx, "todos:updated", int64(0))
+	}
+}
+
+// HideToTray saves current window bounds and tucks the sticky note into the
+// bottom-right system tray (or macOS menu bar), showing a one-time notice.
+func (a *App) HideToTray() {
+	a.mu.Lock()
+	ctx := a.ctx
+	tc := a.tray
+	a.mu.Unlock()
+	if !hasWailsFrontend(ctx) {
+		return
+	}
+	_, _ = a.SaveWindowBounds()
+	if !a.trayActive.Load() {
+		runtime.WindowMinimise(ctx)
+		return
+	}
+	a.windowHidden.Store(true)
+	runtime.WindowHide(ctx)
+	if tc != nil && a.trayNotified.CompareAndSwap(false, true) {
+		tc.ShowBalloon("Agent Todo 已缩小到右下角托盘", "单击托盘图标或再次双击软件即可弹出，右键托盘可彻底退出。")
+	}
+}
+
+// ToggleWindowFromTray surfaces the window when hidden/backgrounded, or tucks
+// it back into the tray when it is already the active foreground window.
+func (a *App) ToggleWindowFromTray() {
+	if a.windowHidden.Load() || !isWindowVisibleAndForeground(windowTitle) {
+		a.ShowAndFocus()
+		return
+	}
+	a.HideToTray()
+}
+
+// TogglePinnedFromTray toggles always-on-top from the system tray menu and syncs the UI.
+func (a *App) TogglePinnedFromTray() {
+	a.mu.Lock()
+	nextPinned := !a.pinned
+	ctx := a.ctx
+	a.mu.Unlock()
+	a.SetAlwaysOnTop(nextPinned)
+	if hasWailsEvents(ctx) {
+		runtime.EventsEmit(ctx, "prefs:updated", a.GetPreferences())
+	}
+}
+
+// ToggleMiniModeFromTray toggles mini sticky mode from the system tray menu and syncs the UI.
+func (a *App) ToggleMiniModeFromTray() {
+	cur := a.GetPreferences()
+	updated := a.SetMiniMode(!cur.MiniMode)
+	a.ShowAndFocus()
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if hasWailsEvents(ctx) {
+		runtime.EventsEmit(ctx, "prefs:updated", updated)
+	}
+}
+
+// ShowAndCheckUpdates brings the sticky note to front and opens the GitHub update panel.
+func (a *App) ShowAndCheckUpdates() {
+	a.ShowAndFocus()
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if hasWailsEvents(ctx) {
+		runtime.EventsEmit(ctx, "tray:check-update", true)
+	}
+}
+
+// QuitApp removes the system tray icon, persists window bounds, and exits cleanly.
+func (a *App) QuitApp() {
+	a.quitting.Store(true)
+	_, _ = a.SaveWindowBounds()
+	a.stopTray()
+
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if hasWailsFrontend(ctx) {
+		runtime.Quit(ctx)
+	}
+}
+
+// OnSecondInstanceLaunch restores and surfaces the existing sticky-note window
+// whenever a user opens todo-desktop a second time instead of letting WebView2
+// fail with ERROR_BUSY (0x800700aa).
+func (a *App) OnSecondInstanceLaunch(_ options.SecondInstanceData) {
+	a.ShowAndFocus()
+}
+
+// BeforeClose intercepts window close to hide into the system tray while the
+// tray is active, and exits cleanly when QuitApp or ApplyUpdate is invoked.
 func (a *App) BeforeClose(ctx context.Context) bool {
 	a.mu.Lock()
 	if a.ctx == nil && ctx != nil {
 		a.ctx = ctx
 	}
 	a.mu.Unlock()
+
+	if !a.quitting.Load() && a.trayActive.Load() {
+		a.HideToTray()
+		return true
+	}
+
 	_, _ = a.SaveWindowBounds()
+	a.stopTray()
 	return false
 }
 
-// Shutdown stops the background SQLite data_version watcher and closes the store.
+// Shutdown stops the tray icon, background SQLite data_version watcher, and closes the store.
 func (a *App) Shutdown(ctx context.Context) {
+	a.stopTray()
 	a.stopWatcher()
 	if a.store != nil {
 		_ = a.store.Close()
 	}
 }
 
-// Close releases watcher and store resources cleanly (useful in tests).
+// Close releases tray, watcher, and store resources cleanly (useful in tests).
 func (a *App) Close() error {
+	a.stopTray()
 	a.stopWatcher()
 	if a.store != nil {
 		return a.store.Close()
@@ -262,6 +483,9 @@ func (a *App) emitUpdated(ver int64) {
 
 	if hasWailsEvents(ctx) {
 		runtime.EventsEmit(ctx, "todos:updated", ver)
+	}
+	if a.trayActive.Load() {
+		go a.refreshTrayTooltip()
 	}
 }
 
@@ -724,28 +948,20 @@ func (a *App) SetAlwaysOnTop(pinned bool) bool {
 	return pinned
 }
 
-// WindowMinimize minimizes the desktop sticky-note window.
+// WindowMinimize tucks the desktop sticky-note window into the system tray
+// (falling back to OS minimize when tray is unavailable).
 func (a *App) WindowMinimize() {
-	a.mu.Lock()
-	ctx := a.ctx
-	a.mu.Unlock()
-
-	if hasWailsFrontend(ctx) {
-		runtime.WindowMinimise(ctx)
-	}
+	a.HideToTray()
 }
 
-// WindowClose gracefully closes the desktop sticky-note window.
+// WindowClose tucks the desktop sticky-note window into the system tray when
+// tray is active, or exits gracefully when running without tray.
 func (a *App) WindowClose() {
-	_, _ = a.SaveWindowBounds()
-
-	a.mu.Lock()
-	ctx := a.ctx
-	a.mu.Unlock()
-
-	if hasWailsFrontend(ctx) {
-		runtime.Quit(ctx)
+	if a.trayActive.Load() {
+		a.HideToTray()
+		return
 	}
+	a.QuitApp()
 }
 
 func (a *App) resolveActor(agentID string) string {

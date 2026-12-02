@@ -299,6 +299,29 @@ export function App() {
       window.setTimeout(() => setLivePulse(false), 700);
     });
 
+    const unsubscribePrefs = desktopAPI.onPrefsUpdated((nextPrefs) => {
+      prefsRef.current = nextPrefs;
+      setPinned(Boolean(nextPrefs.pinned));
+      setMiniMode(Boolean(nextPrefs.miniMode));
+      if (nextPrefs.miniMode) {
+        setShortcutsOpen(false);
+      }
+    });
+
+    const unsubscribeUpdate = desktopAPI.onCheckUpdateRequested(() => {
+      setMiniMode(false);
+      setUpdateOpen(true);
+      void desktopAPI.checkForUpdates().then(
+        (info) => {
+          setUpdateInfo(info);
+          setUpdateError(null);
+        },
+        (err) => {
+          setUpdateError(formatError(err));
+        },
+      );
+    });
+
     const handleBeforeUnload = () => {
       const pending = pendingDeleteRef.current;
       if (pending) {
@@ -314,6 +337,8 @@ export function App() {
     return () => {
       cancelled = true;
       unsubscribe();
+      unsubscribePrefs();
+      unsubscribeUpdate();
       window.removeEventListener('beforeunload', handleBeforeUnload);
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -870,6 +895,11 @@ export function App() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'q' || e.key === 'Q')) {
+        e.preventDefault();
+        void flushPendingDelete(true).finally(() => desktopAPI.quitApp());
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.key === 'Escape') {
@@ -1112,9 +1142,9 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => void desktopAPI.windowMinimize()}
-            title="最小化"
-            aria-label="最小化窗口"
+            onClick={() => void desktopAPI.hideToTray()}
+            title="缩小到右下角托盘"
+            aria-label="缩小到右下角托盘"
             className="hover-surface pressable-icon flex h-6 w-6 items-center justify-center rounded-md"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
@@ -1124,8 +1154,8 @@ export function App() {
           <button
             type="button"
             onClick={() => void handleCloseWindow()}
-            title="关闭"
-            aria-label="关闭窗口"
+            title="收起到右下角托盘（右键托盘或 Ctrl+Q 彻底退出）"
+            aria-label="收起到右下角托盘"
             className="hover-danger pressable-icon flex h-6 w-6 items-center justify-center rounded-md"
             style={{ color: 'var(--paper-ink-muted)' }}
           >

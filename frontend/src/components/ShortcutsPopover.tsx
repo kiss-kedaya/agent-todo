@@ -15,6 +15,7 @@ const SHORTCUTS: Array<{ keys: string; desc: string }> = [
   { keys: 'M', desc: '切换迷你便签模式' },
   { keys: '?', desc: '打开 / 关闭快捷键说明' },
   { keys: 'Esc', desc: '关闭浮层 / 清除搜索或失焦' },
+  { keys: 'Ctrl+Q', desc: '彻底退出（关闭按钮默认收起到托盘）' },
 ];
 
 export const ShortcutsPopover: React.FC<ShortcutsPopoverProps> = ({ open, onClose }) => {

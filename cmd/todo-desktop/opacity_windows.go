@@ -14,23 +14,75 @@ const (
 	gwlExStyle  int     = -20
 	wsExLayered uintptr = 0x00080000
 	lwaAlpha    uintptr = 0x00000002
+	swShow      uintptr = 5
+	swRestore   uintptr = 9
 )
 
 var (
 	kernel32DLL                    = syscall.NewLazyDLL("kernel32.dll")
 	user32DLL                      = syscall.NewLazyDLL("user32.dll")
 	procGetCurrentProcessId        = kernel32DLL.NewProc("GetCurrentProcessId")
+	procGetCurrentThreadId         = kernel32DLL.NewProc("GetCurrentThreadId")
 	procEnumWindows                = user32DLL.NewProc("EnumWindows")
 	procFindWindowW                = user32DLL.NewProc("FindWindowW")
 	procGetWindowThreadProcessId   = user32DLL.NewProc("GetWindowThreadProcessId")
 	procGetWindowTextW             = user32DLL.NewProc("GetWindowTextW")
 	procIsWindowVisible            = user32DLL.NewProc("IsWindowVisible")
+	procIsIconic                   = user32DLL.NewProc("IsIconic")
+	procShowWindow                 = user32DLL.NewProc("ShowWindow")
+	procGetForegroundWindow        = user32DLL.NewProc("GetForegroundWindow")
+	procAttachThreadInput          = user32DLL.NewProc("AttachThreadInput")
+	procBringWindowToTop           = user32DLL.NewProc("BringWindowToTop")
+	procSetForegroundWindow        = user32DLL.NewProc("SetForegroundWindow")
 	procGetWindowLongPtrW          = user32DLL.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW          = user32DLL.NewProc("SetWindowLongPtrW")
 	procGetWindowLongW             = user32DLL.NewProc("GetWindowLongW")
 	procSetWindowLongW             = user32DLL.NewProc("SetWindowLongW")
 	procSetLayeredWindowAttributes = user32DLL.NewProc("SetLayeredWindowAttributes")
 )
+
+func bringWindowToFront(title string) {
+	hwnd := findProcessWindow(title)
+	if hwnd == 0 {
+		return
+	}
+	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
+		_, _, _ = procShowWindow.Call(hwnd, swRestore)
+	} else {
+		_, _, _ = procShowWindow.Call(hwnd, swShow)
+	}
+	fgWnd, _, _ := procGetForegroundWindow.Call()
+	curTID, _, _ := procGetCurrentThreadId.Call()
+	var fgTID uintptr
+	if fgWnd != 0 {
+		fgTID, _, _ = procGetWindowThreadProcessId.Call(fgWnd, 0)
+	}
+	attached := false
+	if fgTID != 0 && fgTID != curTID {
+		r, _, _ := procAttachThreadInput.Call(fgTID, curTID, 1)
+		attached = r != 0
+	}
+	_, _, _ = procBringWindowToTop.Call(hwnd)
+	_, _, _ = procSetForegroundWindow.Call(hwnd)
+	if attached {
+		_, _, _ = procAttachThreadInput.Call(fgTID, curTID, 0)
+	}
+}
+
+func isWindowVisibleAndForeground(title string) bool {
+	hwnd := findProcessWindow(title)
+	if hwnd == 0 {
+		return false
+	}
+	if vis, _, _ := procIsWindowVisible.Call(hwnd); vis == 0 {
+		return false
+	}
+	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
+		return false
+	}
+	fg, _, _ := procGetForegroundWindow.Call()
+	return fg == hwnd
+}
 
 func setWindowOpacity(title string, opacity float64) error {
 	opacity = ClampOpacity(opacity)

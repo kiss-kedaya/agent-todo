@@ -110,7 +110,8 @@ func (a *App) ApplyUpdate() (UpdateApplyResult, error) {
 	}
 
 	if res.Applied && relaunchPath != "" && !cfg.skipRelaunch {
-		if err := spawnRelaunch(relaunchPath, os.Args[1:]); err != nil {
+		relaunchArgs := buildRelaunchArgs(os.Args[1:], os.Getpid())
+		if err := spawnRelaunch(relaunchPath, relaunchArgs); err != nil {
 			res.Restarting = false
 			res.Message = fmt.Sprintf("已更新到 %s，但自动重启失败，请手动重新打开应用（%v）", res.LatestVersion, err)
 			return res, nil
@@ -122,9 +123,11 @@ func (a *App) ApplyUpdate() (UpdateApplyResult, error) {
 		ctx := a.ctx
 		a.mu.Unlock()
 		if hasWailsFrontend(ctx) {
+			a.quitting.Store(true)
 			go func() {
-				time.Sleep(350 * time.Millisecond)
+				time.Sleep(150 * time.Millisecond)
 				_, _ = a.SaveWindowBounds()
+				a.stopTray()
 				wailsruntime.Quit(ctx)
 			}()
 		}
@@ -781,22 +784,69 @@ func parseSemverParts(raw string) semverParts {
 	return out
 }
 
+func buildRelaunchArgs(origArgs []string, waitPID int) []string {
+	out := make([]string, 0, len(origArgs)+2)
+	for i := 0; i < len(origArgs); i++ {
+		arg := origArgs[i]
+		if arg == "--wait-pid" || arg == "-wait-pid" {
+			i++ // skip value
+			continue
+		}
+		if strings.HasPrefix(arg, "--wait-pid=") || strings.HasPrefix(arg, "-wait-pid=") {
+			continue
+		}
+		out = append(out, arg)
+	}
+	if waitPID > 0 {
+		out = append(out, "--wait-pid", strconv.Itoa(waitPID))
+	}
+	return out
+}
+
 func summarizeReleaseNotes(body string) string {
 	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+
+	// Prefer the Highlights / 本版亮点 section when present so the popover shows
+	// concise release changes rather than installation boilerplate.
+	startIdx := 0
+	for i, line := range lines {
+		lower := strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(lower, "#") && (strings.Contains(lower, "highlights") || strings.Contains(lower, "本版亮点") || strings.Contains(lower, "更新内容")) {
+			startIdx = i + 1
+			break
+		}
+	}
+
 	kept := make([]string, 0, 8)
-	for _, line := range lines {
+	for _, line := range lines[startIdx:] {
 		t := strings.TrimSpace(line)
 		if t == "" || strings.HasPrefix(t, "```") {
 			continue
+		}
+		if startIdx > 0 && strings.HasPrefix(t, "#") {
+			break
 		}
 		kept = append(kept, t)
 		if len(kept) >= 6 {
 			break
 		}
 	}
+	if len(kept) == 0 && startIdx > 0 {
+		for _, line := range lines {
+			t := strings.TrimSpace(line)
+			if t == "" || strings.HasPrefix(t, "```") {
+				continue
+			}
+			kept = append(kept, t)
+			if len(kept) >= 6 {
+				break
+			}
+		}
+	}
+
 	out := strings.Join(kept, "\n")
-	if len(out) > 420 {
-		out = out[:420] + "…"
+	if runes := []rune(out); len(runes) > 260 {
+		out = string(runes[:260]) + "…"
 	}
 	return out
 }

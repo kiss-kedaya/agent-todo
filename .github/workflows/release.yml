@@ -258,10 +258,10 @@ jobs:
             '  ```' \
             '' \
             '### 本版亮点 / Highlights' \
-            '- **Antigravity 回复前 Hook 去重优化**：`PreInvocation` 识别 `invocationNum > 1` 时静默放行 `{}`，单轮多工具调用只注入一次提醒，不再重复刷屏上下文；同时兼容 camelCase `hookEventName`。' \
-            '- **Antigravity Skill 路径对齐官方规范**：独立安装或全量安装时统一写入 `~/.gemini/config/skills/project-todo/SKILL.md` 与共享 `~/.agents/skills/project-todo/SKILL.md`。' \
-            '- **内置 GitHub 更新提醒与一键拉取热更新**：启动后台静默检测 Releases，有新版本时底栏轻点亮起提示，点击即可从 GitHub 拉取压缩包、校验 SHA256 并平滑替换重启。' \
-            '- **Design Engineering 级 UI 精雕 & 双语图文文档**：全面统一品牌为 **Agent Todo**，配套中英双语高保真 README。' \
+            '- **原生系统托盘（Windows 右下角托盘 / macOS 顶部状态栏）**：缩小与关闭默认平滑收起到托盘，单击托盘图标智能显隐，右键支持置顶、迷你模式、检查更新与彻底退出；悬停动态显示实时未完成 / 待确认数量，Explorer 重启自动恢复图标。' \
+            '- **单实例锁防重开闪退（修复 Windows WebView2 `800700aa`）**：软件已在后台或托盘运行时，再次双击打开会直接弹出并前置第一个窗口，彻底根除重开报错。' \
+            '- **安全热更新重启等待 (`--wait-pid`)**：应用内一键拉取更新重启时先等旧进程释放句柄与托盘图标，无竞态、无幽灵图标。' \
+            '- **更聪明的默认项目与更新摘要**：从资源管理器启动自动打开最近活跃项目；更新弹窗优先提炼「本版亮点」；Antigravity Hook 按 `invocationNum` 去重并对齐 `~/.gemini/config/skills/`。' \
             '' \
             '### Prebuilt Assets' \
             '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \

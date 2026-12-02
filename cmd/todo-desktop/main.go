@@ -1,10 +1,15 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -16,15 +21,34 @@ import (
 	"github.com/kedaya/todo/internal/store"
 )
 
+func singleInstanceID(explicitDBPath string) string {
+	trimmed := strings.TrimSpace(explicitDBPath)
+	if trimmed == "" {
+		return "ai.kedaya.agent-todo.desktop.v1"
+	}
+	abs, err := filepath.Abs(trimmed)
+	if err != nil {
+		abs = filepath.Clean(trimmed)
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(abs)))
+	return "ai.kedaya.agent-todo.desktop." + hex.EncodeToString(sum[:6])
+}
+
 func main() {
 	var dbPath string
 	var projectPath string
 	var agentID string
+	var waitPID int
 
 	flag.StringVar(&dbPath, "db", "", "Path to SQLite todo database (defaults to TODO_DB_PATH or OS app data dir)")
 	flag.StringVar(&projectPath, "project", "", "Initial project directory path (defaults to current working directory)")
 	flag.StringVar(&agentID, "agent", "", "Desktop operator agent ID (defaults to TODO_AGENT_ID or desktop:user)")
+	flag.IntVar(&waitPID, "wait-pid", 0, "Wait for a previous instance PID to exit before opening the window")
 	flag.Parse()
+
+	if waitPID > 0 {
+		waitForProcessExit(waitPID, 10*time.Second)
+	}
 
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -56,6 +80,9 @@ func main() {
 		assetsFS = subFS
 	}
 
+	webviewDataDir := filepath.Join(filepath.Dir(st.DBPath()), "webview2")
+	_ = os.MkdirAll(webviewDataDir, 0o755)
+
 	err = wails.Run(&options.App{
 		Title:            windowTitle,
 		Width:            prefs.WindowWidth,
@@ -67,6 +94,12 @@ func main() {
 		BackgroundColour: bgColour,
 		CSSDragProperty:  "--wails-draggable",
 		CSSDragValue:     "drag",
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: singleInstanceID(dbPath),
+			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
+				app.OnSecondInstanceLaunch(data)
+			},
+		},
 		AssetServer: &assetserver.Options{
 			Assets: assetsFS,
 		},
@@ -79,6 +112,7 @@ func main() {
 		Windows: &windows.Options{
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,
+			WebviewUserDataPath:  webviewDataDir,
 			Theme:                winTheme,
 		},
 		Mac: &mac.Options{

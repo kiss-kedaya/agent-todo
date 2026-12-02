@@ -463,3 +463,64 @@ func TestAppBeforeCloseAndShutdownHeadless(t *testing.T) {
 		t.Fatal("expected error listing projects after Shutdown closed store")
 	}
 }
+
+func TestNewAppFallsBackToTrackedProjectWhenCWDEmpty(t *testing.T) {
+	tmpDir := newDesktopTestTempDir(t)
+	dbPath := filepath.Join(tmpDir, "fallback.db")
+	trackedProj := filepath.Join(tmpDir, "tracked-repo")
+	emptyCWD := filepath.Join(tmpDir, "empty-cwd")
+	if err := os.MkdirAll(trackedProj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(emptyCWD, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	if _, err := st.CreateTodo(context.Background(), store.CreateTodoInput{
+		ProjectPath: trackedProj,
+		Title:       "Real tracked task",
+		AgentID:     "tester",
+	}); err != nil {
+		t.Fatalf("CreateTodo: %v", err)
+	}
+
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(emptyCWD); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(origWD) }()
+
+	app, err := NewApp(st, "", "")
+	if err != nil {
+		t.Fatalf("NewApp: %v", err)
+	}
+	defer func() { _ = app.Close() }()
+
+	wantKey, _, err := core.ResolveProjectKey(trackedProj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.defaultProjectKey != wantKey {
+		t.Fatalf("defaultProjectKey = %q, want tracked project %q", app.defaultProjectKey, wantKey)
+	}
+}
+
+func TestSingleInstanceID(t *testing.T) {
+	if got := singleInstanceID(""); got != "ai.kedaya.agent-todo.desktop.v1" {
+		t.Fatalf("default singleInstanceID = %q", got)
+	}
+	customA := singleInstanceID(filepath.Join(t.TempDir(), "a.db"))
+	customB := singleInstanceID(filepath.Join(t.TempDir(), "b.db"))
+	if customA == customB || customA == "ai.kedaya.agent-todo.desktop.v1" {
+		t.Fatalf("expected distinct custom singleInstanceIDs, got %q and %q", customA, customB)
+	}
+}

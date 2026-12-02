@@ -70,6 +70,8 @@ interface WailsAppBindings {
   SetAlwaysOnTop(pinned: boolean): Promise<boolean>;
   WindowMinimize(): Promise<void>;
   WindowClose(): Promise<void>;
+  HideToTray(): Promise<void>;
+  QuitApp(): Promise<void>;
 }
 
 declare global {
@@ -223,12 +225,50 @@ export const desktopAPI = {
     return getAppBridge().WindowClose();
   },
 
+  hideToTray(): Promise<void> {
+    const app = getAppBridge();
+    if (typeof app.HideToTray === 'function') {
+      return app.HideToTray();
+    }
+    return app.WindowMinimize();
+  },
+
+  quitApp(): Promise<void> {
+    const app = getAppBridge();
+    if (typeof app.QuitApp === 'function') {
+      return app.QuitApp();
+    }
+    return app.WindowClose();
+  },
+
   onTodosUpdated(callback: () => void): () => void {
     const eventsOn = window.runtime?.EventsOn;
     if (!eventsOn) {
       return () => {};
     }
     return eventsOn('todos:updated', () => {
+      callback();
+    });
+  },
+
+  onPrefsUpdated(callback: (prefs: DesktopPrefs) => void): () => void {
+    const eventsOn = window.runtime?.EventsOn;
+    if (!eventsOn) {
+      return () => {};
+    }
+    return eventsOn('prefs:updated', (data: unknown) => {
+      if (data && typeof data === 'object') {
+        callback(data as DesktopPrefs);
+      }
+    });
+  },
+
+  onCheckUpdateRequested(callback: () => void): () => void {
+    const eventsOn = window.runtime?.EventsOn;
+    if (!eventsOn) {
+      return () => {};
+    }
+    return eventsOn('tray:check-update', () => {
       callback();
     });
   },

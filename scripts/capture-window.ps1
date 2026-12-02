@@ -35,6 +35,17 @@ public static class Win32Capture {
     public const uint PW_RENDERFULLCONTENT = 0x00000002;
     public const int SW_RESTORE = 9;
 
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+
     [DllImport("user32.dll")]
     public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
@@ -123,7 +134,25 @@ try {
             throw "Target process exited prematurely with code $($targetProc.ExitCode)."
         }
         $targetProc.Refresh()
-        $candidateHwnd = $targetProc.MainWindowHandle
+        $candidateHwnd = [IntPtr]::Zero
+        $tPid = [uint32]$targetProc.Id
+        [void][Win32Capture]::EnumWindows({
+            param($h, $l)
+            [uint32]$wpid = 0
+            [void][Win32Capture]::GetWindowThreadProcessId($h, [ref]$wpid)
+            if ($wpid -eq $tPid -and [Win32Capture]::IsWindowVisible($h)) {
+                $cls = New-Object System.Text.StringBuilder 128
+                [void][Win32Capture]::GetClassName($h, $cls, 128)
+                if ($cls.ToString() -eq 'wailsWindow') {
+                    $script:candidateHwnd = $h
+                    return $false
+                }
+            }
+            return $true
+        }, [IntPtr]::Zero)
+        if ($candidateHwnd -eq [IntPtr]::Zero) {
+            $candidateHwnd = $targetProc.MainWindowHandle
+        }
         if ($candidateHwnd -ne [IntPtr]::Zero -and [Win32Capture]::IsWindowVisible($candidateHwnd)) {
             $probeRect = New-Object Win32Capture+RECT
             $probeHr = [Win32Capture]::DwmGetWindowAttribute(
