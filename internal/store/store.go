@@ -84,6 +84,14 @@ type ReopenTodoInput struct {
 	Force           bool
 }
 
+// DeleteTodoInput deletes an existing Todo item with ownership and CAS checks.
+type DeleteTodoInput struct {
+	ID              string
+	AgentID         string
+	ExpectedVersion int64
+	Force           bool
+}
+
 // Open opens (or initializes) the SQLite WAL database at dbPath.
 // When dbPath is empty, platform.DefaultDBPath() is used.
 func Open(dbPath string) (*Store, error) {
@@ -162,7 +170,7 @@ CREATE TABLE IF NOT EXISTS todos (
 	project_name TEXT NOT NULL,
 	title TEXT NOT NULL,
 	notes TEXT NOT NULL DEFAULT '',
-	status TEXT NOT NULL CHECK(status IN ('open', 'in_progress', 'done')),
+	status TEXT NOT NULL CHECK(status IN ('open', 'waiting', 'in_progress', 'done')),
 	created_by TEXT NOT NULL,
 	owner_agent TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL,
@@ -192,6 +200,105 @@ CREATE INDEX IF NOT EXISTS idx_todo_events_project_created ON todo_events(projec
 `
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("init schema: %w", err)
+	}
+	if err := s.migrateTodosWaitingCheck(ctx); err != nil {
+		return fmt.Errorf("migrate todos waiting check: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) migrateTodosWaitingCheck(ctx context.Context) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("get migration conn: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	var tableSQL sql.NullString
+	if err := conn.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'todos';`).Scan(&tableSQL); err != nil {
+		return fmt.Errorf("inspect todos schema: %w", err)
+	}
+	if !tableSQL.Valid || strings.Contains(strings.ToLower(tableSQL.String), "'waiting'") {
+		return nil
+	}
+
+	// Disable foreign keys OUTSIDE the transaction so swapping/dropping todos
+	// never triggers ON DELETE CASCADE on todo_events.
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF;"); err != nil {
+		return fmt.Errorf("disable foreign_keys: %w", err)
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON;")
+	}()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE;"); err != nil {
+		return fmt.Errorf("begin migration tx: %w", err)
+	}
+
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK;")
+		}
+	}()
+
+	steps := []string{
+		`DROP TABLE IF EXISTS todos_new;`,
+		`CREATE TABLE todos_new (
+			id TEXT PRIMARY KEY,
+			project_key TEXT NOT NULL,
+			project_name TEXT NOT NULL,
+			title TEXT NOT NULL,
+			notes TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL CHECK(status IN ('open', 'waiting', 'in_progress', 'done')),
+			created_by TEXT NOT NULL,
+			owner_agent TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			completed_at TEXT NULL,
+			version INTEGER NOT NULL DEFAULT 1
+		);`,
+		`INSERT INTO todos_new (
+			id, project_key, project_name, title, notes, status,
+			created_by, owner_agent, created_at, updated_at, completed_at, version
+		)
+		SELECT
+			id, project_key, project_name, title, notes, status,
+			created_by, owner_agent, created_at, updated_at, completed_at, version
+		FROM todos;`,
+		`DROP TABLE todos;`,
+		`ALTER TABLE todos_new RENAME TO todos;`,
+		`CREATE INDEX IF NOT EXISTS idx_todos_project_created ON todos(project_key, created_at, id);`,
+		`CREATE INDEX IF NOT EXISTS idx_todos_project_status ON todos(project_key, status);`,
+	}
+	for _, stmt := range steps {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("migration step failed: %w", err)
+		}
+	}
+
+	if _, err := conn.ExecContext(ctx, "COMMIT;"); err != nil {
+		return fmt.Errorf("commit migration: %w", err)
+	}
+	committed = true
+
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = ON;"); err != nil {
+		return fmt.Errorf("re-enable foreign_keys: %w", err)
+	}
+
+	rows, err := conn.QueryContext(ctx, "PRAGMA foreign_key_check;")
+	if err != nil {
+		return fmt.Errorf("foreign_key_check: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	if rows.Next() {
+		var tbl, parent string
+		var rowid, fkid int64
+		_ = rows.Scan(&tbl, &rowid, &parent, &fkid)
+		return fmt.Errorf("foreign_key_check failed: table=%s rowid=%d parent=%s fkid=%d", tbl, rowid, parent, fkid)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("foreign_key_check rows: %w", err)
 	}
 	return nil
 }
@@ -438,7 +545,7 @@ func (s *Store) ClaimTodo(ctx context.Context, in ClaimTodoInput) (core.Todo, er
 		}
 
 		nextStatus := cur.Status
-		if nextStatus == core.StatusOpen {
+		if nextStatus == core.StatusOpen || nextStatus == core.StatusWaiting {
 			nextStatus = core.StatusInProgress
 		}
 		now := core.NowUTC()
@@ -655,7 +762,7 @@ WHERE id = ? AND version = ?;`,
 	return updated, nil
 }
 
-// ReopenTodo clears completed_at and transitions a Todo back to open (or in_progress).
+// ReopenTodo clears completed_at and transitions a Todo back to open, waiting, or in_progress.
 func (s *Store) ReopenTodo(ctx context.Context, in ReopenTodoInput) (core.Todo, error) {
 	id := strings.TrimSpace(in.ID)
 	actor := strings.TrimSpace(in.AgentID)
@@ -667,8 +774,8 @@ func (s *Store) ReopenTodo(ctx context.Context, in ReopenTodoInput) (core.Todo, 
 	if nextStatus == "" {
 		nextStatus = core.StatusOpen
 	}
-	if nextStatus != core.StatusOpen && nextStatus != core.StatusInProgress {
-		return core.Todo{}, fmt.Errorf("%w: reopen status must be open or in_progress, got %q", core.ErrInvalidStatus, nextStatus)
+	if nextStatus != core.StatusOpen && nextStatus != core.StatusWaiting && nextStatus != core.StatusInProgress {
+		return core.Todo{}, fmt.Errorf("%w: reopen status must be open, waiting, or in_progress, got %q", core.ErrInvalidStatus, nextStatus)
 	}
 
 	var updated core.Todo
@@ -725,6 +832,42 @@ WHERE id = ? AND version = ?;`,
 	return updated, nil
 }
 
+// DeleteTodo deletes an existing Todo (cascading todo_events) while enforcing
+// ownership and optional optimistic version CAS.
+func (s *Store) DeleteTodo(ctx context.Context, in DeleteTodoInput) error {
+	id := strings.TrimSpace(in.ID)
+	actor := strings.TrimSpace(in.AgentID)
+	if id == "" || actor == "" {
+		return fmt.Errorf("%w: id and agent_id are required", core.ErrInvalidInput)
+	}
+
+	return s.withWriteTx(ctx, func(conn *sql.Conn) error {
+		cur, err := getTodoConn(ctx, conn, id)
+		if err != nil {
+			return err
+		}
+		if in.ExpectedVersion > 0 && cur.Version != in.ExpectedVersion {
+			return fmt.Errorf("%w: expected %d, actual %d", core.ErrVersionConflict, in.ExpectedVersion, cur.Version)
+		}
+		if cur.OwnerAgent != "" && cur.OwnerAgent != actor && !in.Force {
+			return fmt.Errorf("%w: owned by %q", core.ErrOwnerConflict, cur.OwnerAgent)
+		}
+
+		res, err := conn.ExecContext(ctx, `DELETE FROM todos WHERE id = ? AND version = ?;`, cur.ID, cur.Version)
+		if err != nil {
+			return fmt.Errorf("delete todo: %w", err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("delete todo rows affected: %w", err)
+		}
+		if affected == 0 {
+			return core.ErrVersionConflict
+		}
+		return nil
+	})
+}
+
 // ListProjects returns aggregated Todo counts per canonical project_key.
 func (s *Store) ListProjects(ctx context.Context) ([]core.ProjectSummary, error) {
 	if ctx == nil {
@@ -736,6 +879,7 @@ SELECT
 	MAX(project_name) AS project_name,
 	COUNT(*) AS total_count,
 	SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
+	SUM(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS waiting_count,
 	SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
 	SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done_count,
 	MAX(updated_at) AS last_updated_at
@@ -755,6 +899,7 @@ ORDER BY last_updated_at DESC, project_key ASC;`)
 			&p.ProjectName,
 			&p.TotalCount,
 			&p.OpenCount,
+			&p.WaitingCount,
 			&p.InProgressCount,
 			&p.DoneCount,
 			&p.LastUpdatedAt,

@@ -24,6 +24,7 @@ type TodoStatus string
 
 const (
 	StatusOpen       TodoStatus = "open"
+	StatusWaiting    TodoStatus = "waiting"
 	StatusInProgress TodoStatus = "in_progress"
 	StatusDone       TodoStatus = "done"
 )
@@ -31,7 +32,7 @@ const (
 // IsValid reports whether s is a supported TodoStatus.
 func (s TodoStatus) IsValid() bool {
 	switch s {
-	case StatusOpen, StatusInProgress, StatusDone:
+	case StatusOpen, StatusWaiting, StatusInProgress, StatusDone:
 		return true
 	default:
 		return false
@@ -42,7 +43,7 @@ func (s TodoStatus) IsValid() bool {
 func ParseStatus(raw string) (TodoStatus, error) {
 	s := TodoStatus(strings.TrimSpace(strings.ToLower(raw)))
 	if !s.IsValid() {
-		return "", fmt.Errorf("%w: %q (expected open, in_progress, or done)", ErrInvalidStatus, raw)
+		return "", fmt.Errorf("%w: %q (expected open, waiting, in_progress, or done)", ErrInvalidStatus, raw)
 	}
 	return s, nil
 }
@@ -93,6 +94,7 @@ type ProjectSummary struct {
 	ProjectName     string `json:"project_name"`
 	TotalCount      int    `json:"total_count"`
 	OpenCount       int    `json:"open_count"`
+	WaitingCount    int    `json:"waiting_count"`
 	InProgressCount int    `json:"in_progress_count"`
 	DoneCount       int    `json:"done_count"`
 	LastUpdatedAt   string `json:"last_updated_at"`

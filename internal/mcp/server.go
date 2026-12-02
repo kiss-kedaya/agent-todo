@@ -75,10 +75,19 @@ func NewServer(st *store.Store) *mcp.Server {
 		Description: "Create a new todo item in the project timeline with immutable created_by.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in CreateTodoInput) (*mcp.CallToolResult, TodoOutput, error) {
 		agent := resolveAgent(req, in.AgentID)
+		var status core.TodoStatus
+		if strings.TrimSpace(in.Status) != "" {
+			var err error
+			status, err = core.ParseStatus(in.Status)
+			if err != nil {
+				return nil, TodoOutput{}, err
+			}
+		}
 		todo, err := st.CreateTodo(ctx, store.CreateTodoInput{
 			ProjectPath: in.ProjectPath,
 			Title:       in.Title,
 			Notes:       in.Notes,
+			Status:      status,
 			OwnerAgent:  in.OwnerAgent,
 			AgentID:     agent,
 		})
@@ -178,6 +187,25 @@ func NewServer(st *store.Store) *mcp.Server {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "delete_todo",
+		Description: "Delete a todo item and its audit events (enforces ownership and optional version check).",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in DeleteTodoInput) (*mcp.CallToolResult, DeleteTodoOutput, error) {
+		agent := resolveAgent(req, in.AgentID)
+		if err := st.DeleteTodo(ctx, store.DeleteTodoInput{
+			ID:              in.ID,
+			AgentID:         agent,
+			ExpectedVersion: in.ExpectedVersion,
+			Force:           in.Force,
+		}); err != nil {
+			return nil, DeleteTodoOutput{}, err
+		}
+		return nil, DeleteTodoOutput{
+			Deleted: true,
+			ID:      strings.TrimSpace(in.ID),
+		}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_projects",
 		Description: "List all projects tracked in the local todo store with status counts.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ ListProjectsInput) (*mcp.CallToolResult, ListProjectsOutput, error) {
@@ -225,7 +253,7 @@ func resolveAgent(req *mcp.CallToolRequest, explicit string) string {
 // ListTodosInput defines parameters for list_todos.
 type ListTodosInput struct {
 	ProjectPath string `json:"project_path,omitempty" jsonschema:"Project directory or file path (defaults to current working directory)"`
-	Status      string `json:"status,omitempty" jsonschema:"Filter by status: open, in_progress, or done"`
+	Status      string `json:"status,omitempty" jsonschema:"Filter by status: open, waiting, in_progress, or done"`
 	OwnerAgent  string `json:"owner_agent,omitempty" jsonschema:"Filter by owner agent ID"`
 	IncludeDone *bool  `json:"include_done,omitempty" jsonschema:"Whether to include done items (defaults to true)"`
 }
@@ -243,6 +271,7 @@ type CreateTodoInput struct {
 	ProjectPath string `json:"project_path,omitempty" jsonschema:"Project directory or file path (defaults to current working directory)"`
 	Title       string `json:"title" jsonschema:"Short summary of the todo item"`
 	Notes       string `json:"notes,omitempty" jsonschema:"Optional details or acceptance notes"`
+	Status      string `json:"status,omitempty" jsonschema:"Optional initial status: open, waiting, or in_progress (defaults to in_progress if owner_agent is set, otherwise open)"`
 	OwnerAgent  string `json:"owner_agent,omitempty" jsonschema:"Optional initial owner agent ID"`
 	AgentID     string `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
 }
@@ -260,7 +289,7 @@ type UpdateTodoInput struct {
 	ID              string  `json:"id" jsonschema:"Todo ID to update"`
 	Title           *string `json:"title,omitempty" jsonschema:"New title"`
 	Notes           *string `json:"notes,omitempty" jsonschema:"New notes"`
-	Status          *string `json:"status,omitempty" jsonschema:"New status: open, in_progress, or done"`
+	Status          *string `json:"status,omitempty" jsonschema:"New status: open, waiting, in_progress, or done"`
 	OwnerAgent      *string `json:"owner_agent,omitempty" jsonschema:"New owner agent ID"`
 	AgentID         string  `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
 	ExpectedVersion int64   `json:"expected_version,omitempty" jsonschema:"Optional optimistic concurrency version check"`
@@ -278,10 +307,24 @@ type CompleteTodoInput struct {
 // ReopenTodoInput defines parameters for reopen_todo.
 type ReopenTodoInput struct {
 	ID              string `json:"id" jsonschema:"Todo ID to reopen"`
-	Status          string `json:"status,omitempty" jsonschema:"Target status: open (default) or in_progress"`
+	Status          string `json:"status,omitempty" jsonschema:"Target status: open (default), waiting, or in_progress"`
 	AgentID         string `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
 	ExpectedVersion int64  `json:"expected_version,omitempty" jsonschema:"Optional optimistic concurrency version check"`
 	Force           bool   `json:"force,omitempty" jsonschema:"Force reopen even if owned by another agent"`
+}
+
+// DeleteTodoInput defines parameters for delete_todo.
+type DeleteTodoInput struct {
+	ID              string `json:"id" jsonschema:"Todo ID to delete"`
+	AgentID         string `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
+	ExpectedVersion int64  `json:"expected_version,omitempty" jsonschema:"Optional optimistic concurrency version check"`
+	Force           bool   `json:"force,omitempty" jsonschema:"Force deletion even if owned by another agent"`
+}
+
+// DeleteTodoOutput confirms deletion of a Todo item.
+type DeleteTodoOutput struct {
+	Deleted bool   `json:"deleted"`
+	ID      string `json:"id"`
 }
 
 // TodoOutput wraps a single Todo item.

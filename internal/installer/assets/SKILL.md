@@ -62,13 +62,16 @@ Follow these rules whenever multiple AI agents or terminals collaborate on the s
 
 | Tool | Purpose | Key Parameters |
 |---|---|---|
-| `list_todos` | List chronological project todos | `project_path`, `status` (`open`/`in_progress`/`done`), `owner_agent`, `include_done` |
-| `create_todo` | Add a new todo with immutable `created_by` | `title` (required), `notes`, `project_path`, `owner_agent`, `agent_id` |
+| `list_todos` | List chronological project todos | `project_path`, `status` (`open`/`waiting`/`in_progress`/`done`), `owner_agent`, `include_done` |
+| `create_todo` | Add a new todo with immutable `created_by` | `title` (required), `notes`, `status` (`open`/`waiting`/`in_progress`), `project_path`, `owner_agent`, `agent_id` |
 | `claim_todo` | Claim an unclaimed todo | `id` (required), `agent_id`, `expected_version`, `force` |
-| `update_todo` | Update title, notes, status, or owner | `id` (required), `title`, `notes`, `status`, `owner_agent`, `agent_id`, `expected_version`, `force` |
+| `update_todo` | Update title, notes, status, or owner | `id` (required), `title`, `notes`, `status` (`open`/`waiting`/`in_progress`/`done`), `owner_agent`, `agent_id`, `expected_version`, `force` |
 | `complete_todo` | Mark todo `done` and stamp `completed_at` | `id` (required), `agent_id`, `expected_version`, `force` |
-| `reopen_todo` | Reopen a completed todo | `id` (required), `status` (`open`/`in_progress`), `agent_id`, `expected_version`, `force` |
+| `reopen_todo` | Reopen a completed todo | `id` (required), `status` (`open`/`waiting`/`in_progress`), `agent_id`, `expected_version`, `force` |
+| `delete_todo` | Delete a todo (enforces ownership & version) | `id` (required), `agent_id`, `expected_version`, `force` |
 | `list_projects` | Summarize tracked projects and counts | _(none)_ |
+
+> Status `waiting` ("待确认") marks items waiting for user or peer confirmation so they are surfaced in reminders and never silently forgotten.
 
 ## 4. Responding to Pre-Response Hook Reminders
 

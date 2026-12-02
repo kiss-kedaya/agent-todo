@@ -38,6 +38,8 @@ func main() {
 		err = runComplete(ctx, args)
 	case "reopen":
 		err = runReopen(ctx, args)
+	case "delete":
+		err = runDelete(ctx, args)
 	case "projects":
 		err = runProjects(ctx, args)
 	case "events":
@@ -72,6 +74,7 @@ Commands:
   update     Update an existing todo
   complete   Mark a todo as done
   reopen     Reopen a completed todo
+  delete     Delete a todo
   projects   List tracked projects
   events     List audit events for a todo
   hook       Run pre-response AI client hook (always exits 0)
@@ -106,7 +109,7 @@ func runList(ctx context.Context, args []string) error {
 	var project, status, owner, dbPath string
 	var includeDone, asJSON bool
 	fs.StringVar(&project, "project", "", "Project directory path")
-	fs.StringVar(&status, "status", "", "Filter by status (open|in_progress|done)")
+	fs.StringVar(&status, "status", "", "Filter by status (open|waiting|in_progress|done)")
 	fs.StringVar(&owner, "owner", "", "Filter by owner agent")
 	fs.BoolVar(&includeDone, "include-done", false, "Include completed todos")
 	fs.BoolVar(&includeDone, "all", false, "Alias for --include-done")
@@ -168,17 +171,27 @@ func runList(ctx context.Context, args []string) error {
 
 func runCreate(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("create", flag.ContinueOnError)
-	var project, title, notes, owner, agent, dbPath string
+	var project, title, notes, status, owner, agent, dbPath string
 	var asJSON bool
 	fs.StringVar(&project, "project", "", "Project directory path")
 	fs.StringVar(&title, "title", "", "Todo title")
 	fs.StringVar(&notes, "notes", "", "Optional notes")
+	fs.StringVar(&status, "status", "", "Optional initial status (open|waiting|in_progress)")
 	fs.StringVar(&owner, "owner", "", "Optional initial owner agent")
 	fs.StringVar(&agent, "agent", "", "Caller agent ID")
 	fs.StringVar(&dbPath, "db", "", "Path to SQLite database")
 	fs.BoolVar(&asJSON, "json", false, "Output JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+
+	var parsedStatus core.TodoStatus
+	if strings.TrimSpace(status) != "" {
+		var err error
+		parsedStatus, err = core.ParseStatus(status)
+		if err != nil {
+			return err
+		}
 	}
 
 	st, err := store.Open(dbPath)
@@ -197,6 +210,7 @@ func runCreate(ctx context.Context, args []string) error {
 		ProjectPath: project,
 		Title:       title,
 		Notes:       notes,
+		Status:      parsedStatus,
 		OwnerAgent:  owner,
 		AgentID:     resolvedAgent,
 	})
@@ -368,7 +382,7 @@ func runReopen(ctx context.Context, args []string) error {
 	var version int64
 	var force, asJSON bool
 	fs.StringVar(&id, "id", "", "Todo ID")
-	fs.StringVar(&status, "status", "open", "Target status (open|in_progress)")
+	fs.StringVar(&status, "status", "open", "Target status (open|waiting|in_progress)")
 	fs.StringVar(&agent, "agent", "", "Caller agent ID")
 	fs.Int64Var(&version, "version", 0, "Expected version")
 	fs.BoolVar(&force, "force", false, "Force reopen")
@@ -410,6 +424,50 @@ func runReopen(ctx context.Context, args []string) error {
 	return nil
 }
 
+func runDelete(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("delete", flag.ContinueOnError)
+	var id, agent, dbPath string
+	var version int64
+	var force, asJSON bool
+	fs.StringVar(&id, "id", "", "Todo ID")
+	fs.StringVar(&agent, "agent", "", "Caller agent ID")
+	fs.Int64Var(&version, "version", 0, "Expected version")
+	fs.BoolVar(&force, "force", false, "Force delete")
+	fs.StringVar(&dbPath, "db", "", "Path to SQLite database")
+	fs.BoolVar(&asJSON, "json", false, "Output JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	err = st.DeleteTodo(ctx, store.DeleteTodoInput{
+		ID: id,
+		AgentID: core.ResolveAgentID(core.AgentIdentityInput{
+			Explicit: agent,
+			Client:   "cli",
+			PID:      os.Getpid(),
+		}),
+		ExpectedVersion: version,
+		Force:           force,
+	})
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return printJSON(map[string]any{
+			"deleted": true,
+			"id":      strings.TrimSpace(id),
+		})
+	}
+	fmt.Printf("deleted %s\n", strings.TrimSpace(id))
+	return nil
+}
+
 func runProjects(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("projects", flag.ContinueOnError)
 	var dbPath string
@@ -434,8 +492,8 @@ func runProjects(ctx context.Context, args []string) error {
 		return printJSON(projects)
 	}
 	for _, p := range projects {
-		fmt.Printf("%s (%s): total=%d open=%d in_progress=%d done=%d\n",
-			p.ProjectName, p.ProjectKey, p.TotalCount, p.OpenCount, p.InProgressCount, p.DoneCount)
+		fmt.Printf("%s (%s): total=%d open=%d waiting=%d in_progress=%d done=%d\n",
+			p.ProjectName, p.ProjectKey, p.TotalCount, p.OpenCount, p.WaitingCount, p.InProgressCount, p.DoneCount)
 	}
 	return nil
 }

@@ -14,6 +14,8 @@ func TestTodoStatus(t *testing.T) {
 		wantErr bool
 	}{
 		{raw: "open", want: StatusOpen},
+		{raw: "waiting", want: StatusWaiting},
+		{raw: " WAITING ", want: StatusWaiting},
 		{raw: " IN_PROGRESS ", want: StatusInProgress},
 		{raw: "done", want: StatusDone},
 		{raw: "unknown", wantErr: true},

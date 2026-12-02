@@ -124,6 +124,32 @@ func TestCLISubcommandsRoundtrip(t *testing.T) {
 		t.Fatalf("events missing actions: %s", evOut)
 	}
 
+	// create with --status waiting, filter list --status waiting, and delete
+	waitRaw := run("create", "--db", dbPath, "--project", projDir, "--title", "Wait confirmation", "--status", "waiting", "--agent", "cli-a", "--json")
+	var waiting core.Todo
+	if err := json.Unmarshal([]byte(waitRaw), &waiting); err != nil {
+		t.Fatalf("unmarshal waiting create: %v (%s)", err, waitRaw)
+	}
+	if waiting.Status != core.StatusWaiting {
+		t.Fatalf("waiting.Status = %q, want waiting", waiting.Status)
+	}
+	waitListRaw := run("list", "--db", dbPath, "--project", projDir, "--status", "waiting", "--json")
+	var waitList []core.Todo
+	if err := json.Unmarshal([]byte(waitListRaw), &waitList); err != nil {
+		t.Fatalf("unmarshal waiting list: %v", err)
+	}
+	if len(waitList) != 1 || waitList[0].ID != waiting.ID {
+		t.Fatalf("unexpected waiting list: %+v", waitList)
+	}
+	projText := run("projects", "--db", dbPath)
+	if !strings.Contains(projText, "waiting=1") {
+		t.Fatalf("projects output missing waiting=1: %s", projText)
+	}
+	delRaw := run("delete", "--db", dbPath, "--id", waiting.ID, "--agent", "cli-a", "--version", "1", "--json")
+	if !strings.Contains(delRaw, `"deleted": true`) {
+		t.Fatalf("unexpected delete output: %s", delRaw)
+	}
+
 	// install dry-run in isolated temp home
 	isoHome := t.TempDir()
 	instOut := run("install", "--home", isoHome, "--dry-run")

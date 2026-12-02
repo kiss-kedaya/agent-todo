@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -421,5 +423,234 @@ func TestMultiAgentConcurrencyAndClaimRaceAcrossStores(t *testing.T) {
 	}
 	if dvAfter == dvBefore {
 		t.Fatalf("expected PRAGMA data_version to change after external store write (before=%d, after=%d)", dvBefore, dvAfter)
+	}
+}
+
+func TestLegacyThreeStatusMigrationPreservesTodosAndEvents(t *testing.T) {
+	ctx := context.Background()
+	tmpDir := newStoreTestTempDir(t)
+	dbPath := filepath.Join(tmpDir, "legacy.db")
+
+	// Seed a legacy 3-status SQLite DB without 'waiting' in CHECK constraint.
+	legacyDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("sql.Open legacy: %v", err)
+	}
+	_, err = legacyDB.ExecContext(ctx, `
+PRAGMA foreign_keys = ON;
+CREATE TABLE todos (
+	id TEXT PRIMARY KEY,
+	project_key TEXT NOT NULL,
+	project_name TEXT NOT NULL,
+	title TEXT NOT NULL,
+	notes TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL CHECK(status IN ('open', 'in_progress', 'done')),
+	created_by TEXT NOT NULL,
+	owner_agent TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	completed_at TEXT NULL,
+	version INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX idx_todos_project_created ON todos(project_key, created_at, id);
+CREATE INDEX idx_todos_project_status ON todos(project_key, status);
+
+CREATE TABLE todo_events (
+	event_id TEXT PRIMARY KEY,
+	todo_id TEXT NOT NULL,
+	project_key TEXT NOT NULL,
+	actor_agent TEXT NOT NULL,
+	action TEXT NOT NULL,
+	prev_owner TEXT NOT NULL DEFAULT '',
+	new_owner TEXT NOT NULL DEFAULT '',
+	prev_status TEXT NOT NULL DEFAULT '',
+	new_status TEXT NOT NULL DEFAULT '',
+	detail TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	FOREIGN KEY (todo_id) REFERENCES todos(id) ON DELETE CASCADE
+);
+
+INSERT INTO todos (id, project_key, project_name, title, notes, status, created_by, owner_agent, created_at, updated_at, completed_at, version)
+VALUES ('td_legacy_1', '/work/demo', 'demo', 'Legacy task', 'keep me', 'in_progress', 'claude-1', 'claude-1', '2026-12-01T10:00:00.000000Z', '2026-12-01T10:01:00.000000Z', NULL, 2);
+
+INSERT INTO todo_events (event_id, todo_id, project_key, actor_agent, action, prev_owner, new_owner, prev_status, new_status, detail, created_at)
+VALUES
+	('ev_legacy_1', 'td_legacy_1', '/work/demo', 'claude-1', 'create', '', '', '', 'open', 'Legacy task', '2026-12-01T10:00:00.000000Z'),
+	('ev_legacy_2', 'td_legacy_1', '/work/demo', 'claude-1', 'claim', '', 'claude-1', 'open', 'in_progress', 'force=false', '2026-12-01T10:01:00.000000Z');
+`)
+	if err != nil {
+		_ = legacyDB.Close()
+		t.Fatalf("seed legacy DB: %v", err)
+	}
+	if err := legacyDB.Close(); err != nil {
+		t.Fatalf("close legacy DB: %v", err)
+	}
+
+	// Open with Store -> should migrate CHECK constraint without wiping todo_events!
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open migrated store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	gotTodo, err := st.GetTodo(ctx, "td_legacy_1")
+	if err != nil {
+		t.Fatalf("GetTodo legacy item after migration: %v", err)
+	}
+	if gotTodo.Title != "Legacy task" || gotTodo.Version != 2 || gotTodo.OwnerAgent != "claude-1" {
+		t.Fatalf("migrated todo corrupted: %+v", gotTodo)
+	}
+
+	events, err := st.ListEvents(ctx, "td_legacy_1")
+	if err != nil {
+		t.Fatalf("ListEvents after migration: %v", err)
+	}
+	if len(events) != 2 || events[0].EventID != "ev_legacy_1" || events[1].EventID != "ev_legacy_2" {
+		t.Fatalf("todo_events lost or altered during migration: %+v", events)
+	}
+
+	// Confirm 'waiting' is now accepted on migrated table.
+	waitingTodo, err := st.CreateTodo(ctx, CreateTodoInput{
+		ProjectKey: "/work/demo",
+		Title:      "Needs confirmation",
+		Status:     core.StatusWaiting,
+		AgentID:    "claude-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateTodo(waiting) on migrated DB: %v", err)
+	}
+	if waitingTodo.Status != core.StatusWaiting {
+		t.Fatalf("Status = %q, want waiting", waitingTodo.Status)
+	}
+
+	// Re-open store to verify migration is idempotent.
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close first store: %v", err)
+	}
+	st2, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Re-open migrated store: %v", err)
+	}
+	defer func() { _ = st2.Close() }()
+
+	var schemaSQL string
+	if err := st2.db.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='table' AND name='todos';`).Scan(&schemaSQL); err != nil {
+		t.Fatalf("inspect schema after reopen: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(schemaSQL), "'waiting'") {
+		t.Fatalf("migrated schema missing 'waiting': %s", schemaSQL)
+	}
+	events2, err := st2.ListEvents(ctx, "td_legacy_1")
+	if err != nil || len(events2) != 2 {
+		t.Fatalf("events after idempotent reopen = %+v, err=%v", events2, err)
+	}
+}
+
+func TestWaitingLifecycleAndDeleteTodo(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	projDir := t.TempDir()
+	projKey, _, err := core.ResolveProjectKey(projDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Create with StatusWaiting
+	waiting, err := s.CreateTodo(ctx, CreateTodoInput{
+		ProjectPath: projDir,
+		Title:       "Confirm API schema with user",
+		Status:      core.StatusWaiting,
+		AgentID:     "agent-a",
+	})
+	if err != nil {
+		t.Fatalf("CreateTodo(waiting): %v", err)
+	}
+	if waiting.Status != core.StatusWaiting {
+		t.Fatalf("Status = %q, want waiting", waiting.Status)
+	}
+
+	// Waiting item appears in active (IncludeDone=false) and status=waiting filter.
+	active, err := s.ListTodos(ctx, ListTodosFilter{ProjectKey: projKey})
+	if err != nil || len(active) != 1 || active[0].ID != waiting.ID {
+		t.Fatalf("ListTodos active = %+v, err=%v", active, err)
+	}
+	waitingOnly, err := s.ListTodos(ctx, ListTodosFilter{ProjectKey: projKey, Status: core.StatusWaiting})
+	if err != nil || len(waitingOnly) != 1 || waitingOnly[0].ID != waiting.ID {
+		t.Fatalf("ListTodos waiting = %+v, err=%v", waitingOnly, err)
+	}
+
+	// ListProjects counts WaitingCount.
+	projs, err := s.ListProjects(ctx)
+	if err != nil || len(projs) != 1 || projs[0].WaitingCount != 1 || projs[0].TotalCount != 1 {
+		t.Fatalf("ListProjects = %+v, err=%v", projs, err)
+	}
+
+	// 2. ClaimTodo promotes waiting -> in_progress
+	claimed, err := s.ClaimTodo(ctx, ClaimTodoInput{
+		ID:              waiting.ID,
+		AgentID:         "agent-b",
+		ExpectedVersion: waiting.Version,
+	})
+	if err != nil {
+		t.Fatalf("ClaimTodo(waiting): %v", err)
+	}
+	if claimed.Status != core.StatusInProgress || claimed.OwnerAgent != "agent-b" {
+		t.Fatalf("claimed waiting = %+v", claimed)
+	}
+
+	// 3. Complete and Reopen directly to waiting
+	done, err := s.CompleteTodo(ctx, CompleteTodoInput{ID: waiting.ID, AgentID: "agent-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := s.ReopenTodo(ctx, ReopenTodoInput{
+		ID:              waiting.ID,
+		AgentID:         "agent-b",
+		Status:          core.StatusWaiting,
+		ExpectedVersion: done.Version,
+	})
+	if err != nil {
+		t.Fatalf("ReopenTodo(waiting): %v", err)
+	}
+	if reopened.Status != core.StatusWaiting || reopened.CompletedAt != nil {
+		t.Fatalf("reopened waiting = %+v", reopened)
+	}
+
+	// 4. DeleteTodo ownership & CAS checks
+	if err := s.DeleteTodo(ctx, DeleteTodoInput{
+		ID:              waiting.ID,
+		AgentID:         "agent-c",
+		ExpectedVersion: reopened.Version,
+	}); !errors.Is(err, core.ErrOwnerConflict) {
+		t.Fatalf("DeleteTodo non-owner = %v, want ErrOwnerConflict", err)
+	}
+
+	if err := s.DeleteTodo(ctx, DeleteTodoInput{
+		ID:              waiting.ID,
+		AgentID:         "agent-b",
+		ExpectedVersion: reopened.Version - 1,
+	}); !errors.Is(err, core.ErrVersionConflict) {
+		t.Fatalf("DeleteTodo stale version = %v, want ErrVersionConflict", err)
+	}
+
+	// Delete with Force=true by agent-c succeeds and cascades todo_events.
+	if err := s.DeleteTodo(ctx, DeleteTodoInput{
+		ID:              waiting.ID,
+		AgentID:         "agent-c",
+		ExpectedVersion: reopened.Version,
+		Force:           true,
+	}); err != nil {
+		t.Fatalf("DeleteTodo(force): %v", err)
+	}
+
+	if _, err := s.GetTodo(ctx, waiting.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("GetTodo after delete = %v, want ErrNotFound", err)
+	}
+	eventsAfterDelete, err := s.ListEvents(ctx, waiting.ID)
+	if err != nil {
+		t.Fatalf("ListEvents after delete: %v", err)
+	}
+	if len(eventsAfterDelete) != 0 {
+		t.Fatalf("expected cascaded delete of todo_events, got %+v", eventsAfterDelete)
 	}
 }

@@ -78,6 +78,7 @@ func TestMCPStdioLifecycle(t *testing.T) {
 		"update_todo":   false,
 		"complete_todo": false,
 		"reopen_todo":   false,
+		"delete_todo":   false,
 		"list_projects": false,
 	}
 	for _, tl := range toolsRes.Tools {
@@ -249,6 +250,92 @@ func TestMCPStdioLifecycle(t *testing.T) {
 	unmarshalToolResult(t, fallbackRes, &fallbackOut)
 	if !strings.HasPrefix(fallbackOut.Todo.CreatedBy, "test-mcp-client@1.0.0-") {
 		t.Fatalf("expected CreatedBy from clientInfo fallback, got %q", fallbackOut.Todo.CreatedBy)
+	}
+
+	// 9c. create_todo with status=waiting -> reopen_todo(waiting) -> delete_todo
+	waitRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "create_todo",
+		Arguments: map[string]any{
+			"project_path": projDir,
+			"title":        "Wait for user signoff",
+			"status":       "waiting",
+			"agent_id":     "claude:sess-1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("create_todo(waiting) call: %v", err)
+	}
+	if waitRes.IsError {
+		t.Fatalf("create_todo(waiting) error: %+v", waitRes.Content)
+	}
+	var waitOut mcpserver.TodoOutput
+	unmarshalToolResult(t, waitRes, &waitOut)
+	if waitOut.Todo.Status != core.StatusWaiting {
+		t.Fatalf("expected waiting status, got %q", waitOut.Todo.Status)
+	}
+
+	// list_projects shows waiting_count=1
+	projRes2, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "list_projects",
+		Arguments: map[string]any{},
+	})
+	if err != nil {
+		t.Fatalf("list_projects 2 call: %v", err)
+	}
+	var projOut2 mcpserver.ListProjectsOutput
+	unmarshalToolResult(t, projRes2, &projOut2)
+	if projOut2.Count != 1 || projOut2.Projects[0].WaitingCount != 1 {
+		t.Fatalf("expected WaitingCount=1, got %+v", projOut2)
+	}
+
+	// claim_todo promotes waiting -> in_progress
+	claimWaitRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "claim_todo",
+		Arguments: map[string]any{
+			"id":       waitOut.Todo.ID,
+			"agent_id": "codex:sess-2",
+		},
+	})
+	if err != nil || claimWaitRes.IsError {
+		t.Fatalf("claim_todo(waiting) failed: err=%v res=%+v", err, claimWaitRes)
+	}
+	var claimWaitOut mcpserver.TodoOutput
+	unmarshalToolResult(t, claimWaitRes, &claimWaitOut)
+	if claimWaitOut.Todo.Status != core.StatusInProgress {
+		t.Fatalf("expected claim_todo(waiting) -> in_progress, got %q", claimWaitOut.Todo.Status)
+	}
+
+	// delete_todo rejects non-owner without force
+	delConflictRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "delete_todo",
+		Arguments: map[string]any{
+			"id":       waitOut.Todo.ID,
+			"agent_id": "gemini:sess-3",
+		},
+	})
+	if err != nil {
+		t.Fatalf("delete_todo conflict call: %v", err)
+	}
+	if !delConflictRes.IsError {
+		t.Fatalf("expected delete_todo conflict error for non-owner")
+	}
+
+	// delete_todo succeeds for owner with expected_version
+	delRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "delete_todo",
+		Arguments: map[string]any{
+			"id":               waitOut.Todo.ID,
+			"agent_id":         "codex:sess-2",
+			"expected_version": claimWaitOut.Todo.Version,
+		},
+	})
+	if err != nil || delRes.IsError {
+		t.Fatalf("delete_todo failed: err=%v res=%+v", err, delRes)
+	}
+	var delOut mcpserver.DeleteTodoOutput
+	unmarshalToolResult(t, delRes, &delOut)
+	if !delOut.Deleted || delOut.ID != waitOut.Todo.ID {
+		t.Fatalf("unexpected delete_todo output: %+v", delOut)
 	}
 
 	// 10. Close MCP session and verify direct SQLite persistence

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kedaya/todo/internal/core"
 	"github.com/kedaya/todo/internal/hooks"
 	"github.com/kedaya/todo/internal/store"
 )
@@ -351,4 +352,38 @@ func filteredEnv(base []string, drop ...string) []string {
 		out = append(out, kv)
 	}
 	return out
+}
+
+func TestFormatReminderAnnotatesWaitingItems(t *testing.T) {
+	todos := []core.Todo{
+		{
+			ID:        "td_open_1",
+			Title:     "Regular task",
+			Status:    core.StatusOpen,
+			CreatedBy: "claude:1",
+			CreatedAt: "2026-12-02T10:00:00.000000Z",
+		},
+		{
+			ID:         "td_wait_1",
+			Title:      "Confirm deployment window",
+			Status:     core.StatusWaiting,
+			CreatedBy:  "codex:2",
+			OwnerAgent: "codex:2",
+			CreatedAt:  "2026-12-02T10:05:00.000000Z",
+		},
+	}
+
+	out := hooks.FormatReminder("/work/demo", "demo", "claude:1", todos)
+	for _, want := range []string{
+		"[Project Todo Reminder]",
+		"waiting=1",
+		"[td_open_1] (open) Regular task | created_by=claude:1 | owner=unclaimed | created_at=2026-12-02T10:00:00.000000Z",
+		"[td_wait_1] (waiting) [WAIT] Confirm deployment window | created_by=codex:2 | owner=codex:2 | created_at=2026-12-02T10:05:00.000000Z",
+		"Do NOT modify or steal items owned by other agents",
+		"[WAIT]",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("FormatReminder missing %q\nfull output:\n%s", want, out)
+		}
+	}
 }

@@ -136,19 +136,38 @@ func Run(ctx context.Context, opts Options) {
 // FormatReminder renders a concise structured pre-response reminder containing
 // all incomplete todos and multi-agent anti-mixup guidance.
 func FormatReminder(projectKey, projectName, currentAgent string, todos []core.Todo) string {
+	waitingCount := 0
+	for _, t := range todos {
+		if t.Status == core.StatusWaiting {
+			waitingCount++
+		}
+	}
+
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Project Todo Reminder] Project %q (%s) has %d incomplete todo(s). Current agent: %s.\n",
-		projectName, projectKey, len(todos), currentAgent)
+	if waitingCount > 0 {
+		fmt.Fprintf(&b, "[Project Todo Reminder] Project %q (%s) has %d incomplete todo(s) (waiting=%d). Current agent: %s.\n",
+			projectName, projectKey, len(todos), waitingCount, currentAgent)
+	} else {
+		fmt.Fprintf(&b, "[Project Todo Reminder] Project %q (%s) has %d incomplete todo(s). Current agent: %s.\n",
+			projectName, projectKey, len(todos), currentAgent)
+	}
 	for _, t := range todos {
 		owner := t.OwnerAgent
 		if owner == "" {
 			owner = "unclaimed"
 		}
-		fmt.Fprintf(&b, "- [%s] (%s) %s | created_by=%s | owner=%s | created_at=%s\n",
-			t.ID, t.Status, t.Title, t.CreatedBy, owner, t.CreatedAt)
+		prefix := ""
+		if t.Status == core.StatusWaiting {
+			prefix = "[WAIT] "
+		}
+		fmt.Fprintf(&b, "- [%s] (%s) %s%s | created_by=%s | owner=%s | created_at=%s\n",
+			t.ID, t.Status, prefix, t.Title, t.CreatedBy, owner, t.CreatedAt)
 	}
 	fmt.Fprintf(&b, "Action required: Before finalizing your reply, check these incomplete todos and actively advance or complete items owned by %q or unclaimed items (claim first via claim_todo). Do NOT modify or steal items owned by other agents.",
 		currentAgent)
+	if waitingCount > 0 {
+		b.WriteString(" Prioritize confirming or unblocking [WAIT] (waiting) items first.")
+	}
 	return b.String()
 }
 
