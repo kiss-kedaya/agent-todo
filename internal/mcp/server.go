@@ -1,0 +1,299 @@
+// Package mcpserver implements the official Go SDK MCP server exposing
+// project Todo CRUD, claiming, completion, and multi-project queries.
+package mcpserver
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/kedaya/todo/internal/core"
+	"github.com/kedaya/todo/internal/store"
+)
+
+// ServerName is the canonical MCP server name.
+const ServerName = "project-todo"
+
+// ServerVersion is the MCP server implementation version.
+const ServerVersion = "0.1.0"
+
+// NewServer constructs an MCP server wired to st with all project-todo tools.
+func NewServer(st *store.Store) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{
+		Name:    ServerName,
+		Version: ServerVersion,
+	}, &mcp.ServerOptions{
+		Instructions: "Use project-todo tools to track per-project tasks across multiple AI agents. " +
+			"Check list_todos before starting or finishing work, claim unclaimed tasks with claim_todo before editing them, " +
+			"and do not overwrite tasks owned by another agent unless force=true is explicitly intended.",
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_todos",
+		Description: "List chronological todos for a project (defaults to current working directory, git root normalized).",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ListTodosInput) (*mcp.CallToolResult, ListTodosOutput, error) {
+		pk, pn, err := core.ResolveProjectKey(in.ProjectPath)
+		if err != nil {
+			return nil, ListTodosOutput{}, err
+		}
+		var stFilter core.TodoStatus
+		if strings.TrimSpace(in.Status) != "" {
+			stFilter, err = core.ParseStatus(in.Status)
+			if err != nil {
+				return nil, ListTodosOutput{}, err
+			}
+		}
+		includeDone := true
+		if in.IncludeDone != nil {
+			includeDone = *in.IncludeDone
+		}
+		todos, err := st.ListTodos(ctx, store.ListTodosFilter{
+			ProjectKey:  pk,
+			Status:      stFilter,
+			OwnerAgent:  strings.TrimSpace(in.OwnerAgent),
+			IncludeDone: includeDone,
+		})
+		if err != nil {
+			return nil, ListTodosOutput{}, err
+		}
+		if todos == nil {
+			todos = make([]core.Todo, 0)
+		}
+		return nil, ListTodosOutput{
+			ProjectKey:  pk,
+			ProjectName: pn,
+			Todos:       todos,
+			Count:       len(todos),
+		}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "create_todo",
+		Description: "Create a new todo item in the project timeline with immutable created_by.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in CreateTodoInput) (*mcp.CallToolResult, TodoOutput, error) {
+		agent := resolveAgent(req, in.AgentID)
+		todo, err := st.CreateTodo(ctx, store.CreateTodoInput{
+			ProjectPath: in.ProjectPath,
+			Title:       in.Title,
+			Notes:       in.Notes,
+			OwnerAgent:  in.OwnerAgent,
+			AgentID:     agent,
+		})
+		if err != nil {
+			return nil, TodoOutput{}, err
+		}
+		return nil, TodoOutput{Todo: todo}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "claim_todo",
+		Description: "Claim an unclaimed todo for the current agent (rejects if owned by another agent unless force=true).",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ClaimTodoInput) (*mcp.CallToolResult, TodoOutput, error) {
+		agent := resolveAgent(req, in.AgentID)
+		todo, err := st.ClaimTodo(ctx, store.ClaimTodoInput{
+			ID:              in.ID,
+			AgentID:         agent,
+			ExpectedVersion: in.ExpectedVersion,
+			Force:           in.Force,
+		})
+		if err != nil {
+			return nil, TodoOutput{}, err
+		}
+		return nil, TodoOutput{Todo: todo}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "update_todo",
+		Description: "Update title, notes, status, or owner_agent on a todo owned by the current agent or unclaimed.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in UpdateTodoInput) (*mcp.CallToolResult, TodoOutput, error) {
+		agent := resolveAgent(req, in.AgentID)
+		var parsedStatus *core.TodoStatus
+		if in.Status != nil {
+			ps, err := core.ParseStatus(*in.Status)
+			if err != nil {
+				return nil, TodoOutput{}, err
+			}
+			parsedStatus = &ps
+		}
+		todo, err := st.UpdateTodo(ctx, store.UpdateTodoInput{
+			ID:              in.ID,
+			AgentID:         agent,
+			Title:           in.Title,
+			Notes:           in.Notes,
+			Status:          parsedStatus,
+			OwnerAgent:      in.OwnerAgent,
+			ExpectedVersion: in.ExpectedVersion,
+			Force:           in.Force,
+		})
+		if err != nil {
+			return nil, TodoOutput{}, err
+		}
+		return nil, TodoOutput{Todo: todo}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "complete_todo",
+		Description: "Mark a todo as done and atomically record completed_at (enforces ownership).",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in CompleteTodoInput) (*mcp.CallToolResult, TodoOutput, error) {
+		agent := resolveAgent(req, in.AgentID)
+		todo, err := st.CompleteTodo(ctx, store.CompleteTodoInput{
+			ID:              in.ID,
+			AgentID:         agent,
+			ExpectedVersion: in.ExpectedVersion,
+			Force:           in.Force,
+		})
+		if err != nil {
+			return nil, TodoOutput{}, err
+		}
+		return nil, TodoOutput{Todo: todo}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "reopen_todo",
+		Description: "Reopen a completed todo and clear completed_at (enforces ownership).",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ReopenTodoInput) (*mcp.CallToolResult, TodoOutput, error) {
+		agent := resolveAgent(req, in.AgentID)
+		var status core.TodoStatus
+		if strings.TrimSpace(in.Status) != "" {
+			var err error
+			status, err = core.ParseStatus(in.Status)
+			if err != nil {
+				return nil, TodoOutput{}, err
+			}
+		}
+		todo, err := st.ReopenTodo(ctx, store.ReopenTodoInput{
+			ID:              in.ID,
+			AgentID:         agent,
+			Status:          status,
+			ExpectedVersion: in.ExpectedVersion,
+			Force:           in.Force,
+		})
+		if err != nil {
+			return nil, TodoOutput{}, err
+		}
+		return nil, TodoOutput{Todo: todo}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_projects",
+		Description: "List all projects tracked in the local todo store with status counts.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ ListProjectsInput) (*mcp.CallToolResult, ListProjectsOutput, error) {
+		projects, err := st.ListProjects(ctx)
+		if err != nil {
+			return nil, ListProjectsOutput{}, err
+		}
+		if projects == nil {
+			projects = make([]core.ProjectSummary, 0)
+		}
+		return nil, ListProjectsOutput{
+			Projects: projects,
+			Count:    len(projects),
+		}, nil
+	})
+
+	return s
+}
+
+// RunStdio runs the MCP server over stdin/stdout until ctx is canceled or EOF.
+func RunStdio(ctx context.Context, st *store.Store) error {
+	if st == nil {
+		return fmt.Errorf("store must not be nil")
+	}
+	srv := NewServer(st)
+	return srv.Run(ctx, &mcp.StdioTransport{})
+}
+
+func resolveAgent(req *mcp.CallToolRequest, explicit string) string {
+	var clientName, clientVersion string
+	if req != nil && req.Session != nil {
+		if initParams := req.Session.InitializeParams(); initParams != nil && initParams.ClientInfo != nil {
+			clientName = initParams.ClientInfo.Name
+			clientVersion = initParams.ClientInfo.Version
+		}
+	}
+	return core.ResolveAgentID(core.AgentIdentityInput{
+		Explicit:          explicit,
+		ClientInfoName:    clientName,
+		ClientInfoVersion: clientVersion,
+		PID:               os.Getpid(),
+	})
+}
+
+// ListTodosInput defines parameters for list_todos.
+type ListTodosInput struct {
+	ProjectPath string `json:"project_path,omitempty" jsonschema:"Project directory or file path (defaults to current working directory)"`
+	Status      string `json:"status,omitempty" jsonschema:"Filter by status: open, in_progress, or done"`
+	OwnerAgent  string `json:"owner_agent,omitempty" jsonschema:"Filter by owner agent ID"`
+	IncludeDone *bool  `json:"include_done,omitempty" jsonschema:"Whether to include done items (defaults to true)"`
+}
+
+// ListTodosOutput defines the result of list_todos.
+type ListTodosOutput struct {
+	ProjectKey  string      `json:"project_key"`
+	ProjectName string      `json:"project_name"`
+	Todos       []core.Todo `json:"todos"`
+	Count       int         `json:"count"`
+}
+
+// CreateTodoInput defines parameters for create_todo.
+type CreateTodoInput struct {
+	ProjectPath string `json:"project_path,omitempty" jsonschema:"Project directory or file path (defaults to current working directory)"`
+	Title       string `json:"title" jsonschema:"Short summary of the todo item"`
+	Notes       string `json:"notes,omitempty" jsonschema:"Optional details or acceptance notes"`
+	OwnerAgent  string `json:"owner_agent,omitempty" jsonschema:"Optional initial owner agent ID"`
+	AgentID     string `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
+}
+
+// ClaimTodoInput defines parameters for claim_todo.
+type ClaimTodoInput struct {
+	ID              string `json:"id" jsonschema:"Todo ID to claim"`
+	AgentID         string `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
+	ExpectedVersion int64  `json:"expected_version,omitempty" jsonschema:"Optional optimistic concurrency version check"`
+	Force           bool   `json:"force,omitempty" jsonschema:"Force takeover even if owned by another agent"`
+}
+
+// UpdateTodoInput defines parameters for update_todo.
+type UpdateTodoInput struct {
+	ID              string  `json:"id" jsonschema:"Todo ID to update"`
+	Title           *string `json:"title,omitempty" jsonschema:"New title"`
+	Notes           *string `json:"notes,omitempty" jsonschema:"New notes"`
+	Status          *string `json:"status,omitempty" jsonschema:"New status: open, in_progress, or done"`
+	OwnerAgent      *string `json:"owner_agent,omitempty" jsonschema:"New owner agent ID"`
+	AgentID         string  `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
+	ExpectedVersion int64   `json:"expected_version,omitempty" jsonschema:"Optional optimistic concurrency version check"`
+	Force           bool    `json:"force,omitempty" jsonschema:"Force update even if owned by another agent"`
+}
+
+// CompleteTodoInput defines parameters for complete_todo.
+type CompleteTodoInput struct {
+	ID              string `json:"id" jsonschema:"Todo ID to complete"`
+	AgentID         string `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
+	ExpectedVersion int64  `json:"expected_version,omitempty" jsonschema:"Optional optimistic concurrency version check"`
+	Force           bool   `json:"force,omitempty" jsonschema:"Force completion even if owned by another agent"`
+}
+
+// ReopenTodoInput defines parameters for reopen_todo.
+type ReopenTodoInput struct {
+	ID              string `json:"id" jsonschema:"Todo ID to reopen"`
+	Status          string `json:"status,omitempty" jsonschema:"Target status: open (default) or in_progress"`
+	AgentID         string `json:"agent_id,omitempty" jsonschema:"Explicit caller agent identity override"`
+	ExpectedVersion int64  `json:"expected_version,omitempty" jsonschema:"Optional optimistic concurrency version check"`
+	Force           bool   `json:"force,omitempty" jsonschema:"Force reopen even if owned by another agent"`
+}
+
+// TodoOutput wraps a single Todo item.
+type TodoOutput struct {
+	Todo core.Todo `json:"todo"`
+}
+
+// ListProjectsInput defines parameters for list_projects.
+type ListProjectsInput struct{}
+
+// ListProjectsOutput defines the result of list_projects.
+type ListProjectsOutput struct {
+	Projects []core.ProjectSummary `json:"projects"`
+	Count    int                   `json:"count"`
+}

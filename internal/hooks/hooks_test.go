@@ -1,0 +1,354 @@
+package hooks_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kedaya/todo/internal/hooks"
+	"github.com/kedaya/todo/internal/store"
+)
+
+func newHookTestTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		// On Windows parallel -race runs, SQLite -wal/-shm files may briefly
+		// linger in DELETE_PENDING right after Close(); drain removal with short
+		// backoff before t.TempDir()'s RemoveAll runs.
+		for i := 0; i < 25; i++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		_ = os.RemoveAll(dir)
+	})
+	return dir
+}
+
+func buildTodoCLI(t *testing.T) string {
+	t.Helper()
+	binName := "todo-cli"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	binPath := filepath.Join(t.TempDir(), binName)
+	cmd := exec.Command("go", "build", "-o", binPath, "../../cmd/todo-cli")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build todo-cli: %v\n%s", err, string(out))
+	}
+	return binPath
+}
+
+func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
+	ctx := context.Background()
+	binPath := buildTodoCLI(t)
+	dbPath := filepath.Join(newHookTestTempDir(t), "todos.db")
+	projDir := t.TempDir()
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	// Seed 1 completed todo first; quiet-pass must still ignore completed todos.
+	doneTodo, err := st.CreateTodo(ctx, store.CreateTodoInput{
+		ProjectPath: projDir,
+		Title:       "Already shipped task",
+		AgentID:     "agent-seed",
+		OwnerAgent:  "agent-seed",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CompleteTodo(ctx, store.CompleteTodoInput{ID: doneTodo.ID, AgentID: "agent-seed"}); err != nil {
+		t.Fatal(err)
+	}
+
+	runCLI := func(args []string, stdinStr string, extraEnv ...string) (string, string) {
+		cmd := exec.Command(binPath, args...)
+		cmd.Env = filteredEnv(cmd.Environ(),
+			"TODO_DB_PATH",
+			"TODO_AGENT_ID",
+			"CURSOR_VERSION",
+			"CURSOR_PROJECT_DIR",
+			"AGY_PLUGIN_ROOT",
+			"ANTIGRAVITY_APP_DATA_DIR",
+			"CODEX_HOME",
+			"CODEX_THREAD_ID",
+			"PLUGIN_DATA",
+			"GEMINI_CLI",
+			"CLAUDE_PROJECT_DIR",
+			"CLAUDE_CONFIG_DIR",
+		)
+		cmd.Env = append(cmd.Env, "TODO_DB_PATH="+dbPath)
+		cmd.Env = append(cmd.Env, extraEnv...)
+		cmd.Stdin = strings.NewReader(stdinStr)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("todo-cli %v exited non-zero (%v), stderr=%s", args, err, stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
+
+	// Phase 1: 0 incomplete todos -> quiet pass across all 5 clients
+	t.Run("quiet_pass_all_clients", func(t *testing.T) {
+		for _, client := range []string{"claude-code", "codex", "gemini-cli"} {
+			out, _ := runCLI([]string{"hook", "--client", client, "--project", projDir}, "{}")
+			if strings.TrimSpace(out) != "" {
+				t.Fatalf("%s quiet pass expected empty stdout, got %q", client, out)
+			}
+		}
+
+		agyOut, _ := runCLI([]string{"hook", "--client", "antigravity", "--project", projDir}, "{}")
+		if strings.TrimSpace(agyOut) != "{}" {
+			t.Fatalf("antigravity quiet pass expected {}, got %q", agyOut)
+		}
+
+		curPromptOut, _ := runCLI([]string{"hook", "--client", "cursor", "--event", "beforeSubmitPrompt", "--project", projDir}, "{}")
+		var curMap map[string]any
+		if err := json.Unmarshal([]byte(curPromptOut), &curMap); err != nil {
+			t.Fatalf("cursor beforeSubmitPrompt quiet pass invalid JSON %q: %v", curPromptOut, err)
+		}
+		if curMap["continue"] != true || curMap["additional_context"] != nil {
+			t.Fatalf("cursor quiet pass unexpected payload: %v", curMap)
+		}
+
+		curSessOut, _ := runCLI([]string{"hook", "--client", "cursor", "--event", "sessionStart", "--project", projDir}, "{}")
+		if strings.TrimSpace(curSessOut) != "" {
+			t.Fatalf("cursor sessionStart quiet pass expected empty stdout, got %q", curSessOut)
+		}
+	})
+
+	// Seed 2 incomplete todos: 1 unclaimed, 1 owned by another agent
+	tOpen, err := st.CreateTodo(ctx, store.CreateTodoInput{
+		ProjectPath: projDir,
+		Title:       "Wire MCP config",
+		AgentID:     "claude:s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tOther, err := st.CreateTodo(ctx, store.CreateTodoInput{
+		ProjectPath: projDir,
+		Title:       "Implement desktop frame",
+		AgentID:     "codex:s2",
+		OwnerAgent:  "codex:s2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertReminderContents := func(t *testing.T, text string) {
+		t.Helper()
+		for _, must := range []string{
+			tOpen.ID, "Wire MCP config", "created_by=claude:s1", "owner=unclaimed", tOpen.CreatedAt,
+			tOther.ID, "Implement desktop frame", "created_by=codex:s2", "owner=codex:s2", tOther.CreatedAt,
+			"Do NOT modify or steal items owned by other agents",
+		} {
+			if !strings.Contains(text, must) {
+				t.Fatalf("reminder missing %q\nfull text:\n%s", must, text)
+			}
+		}
+		if strings.Contains(text, doneTodo.ID) || strings.Contains(text, "Already shipped task") {
+			t.Fatalf("completed todo leaked into incomplete reminder:\n%s", text)
+		}
+	}
+
+	// Phase 2: Incomplete todos -> exact JSON payloads across all 5 clients
+	t.Run("incomplete_reminder_all_clients", func(t *testing.T) {
+		// Claude Code & Codex (including UTF-8 BOM in stdin)
+		for _, client := range []string{"claude-code", "codex"} {
+			bomStdin := "\uFEFF" + `{"cwd":` + mustJSON(projDir) + `,"session_id":"sess-99","hook_event_name":"UserPromptSubmit"}`
+			out, _ := runCLI([]string{"hook", "--client", client}, bomStdin)
+			var payload struct {
+				SystemMessage      any `json:"systemMessage"`
+				HookSpecificOutput struct {
+					HookEventName     string `json:"hookEventName"`
+					AdditionalContext string `json:"additionalContext"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal([]byte(out), &payload); err != nil {
+				t.Fatalf("%s invalid JSON %q: %v", client, out, err)
+			}
+			if payload.SystemMessage != nil {
+				t.Fatalf("%s must not emit systemMessage, got %v", client, payload.SystemMessage)
+			}
+			if payload.HookSpecificOutput.HookEventName != "UserPromptSubmit" {
+				t.Fatalf("%s hookEventName = %q, want UserPromptSubmit", client, payload.HookSpecificOutput.HookEventName)
+			}
+			assertReminderContents(t, payload.HookSpecificOutput.AdditionalContext)
+		}
+
+		// Gemini CLI
+		gemOut, _ := runCLI([]string{"hook", "--client", "gemini-cli", "--project", projDir}, `{"session_id":"gem-1","hook_event_name":"BeforeAgent"}`)
+		var gemPayload struct {
+			HookSpecificOutput struct {
+				HookEventName     string `json:"hookEventName"`
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(gemOut), &gemPayload); err != nil {
+			t.Fatalf("gemini-cli invalid JSON %q: %v", gemOut, err)
+		}
+		if gemPayload.HookSpecificOutput.HookEventName != "BeforeAgent" {
+			t.Fatalf("gemini hookEventName = %q, want BeforeAgent", gemPayload.HookSpecificOutput.HookEventName)
+		}
+		assertReminderContents(t, gemPayload.HookSpecificOutput.AdditionalContext)
+
+		// Antigravity (NO metadata field inside systemMessage!)
+		agyStdin := `{"conversationId":"conv-77","workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyStdin)
+		var agyRaw map[string]any
+		if err := json.Unmarshal([]byte(agyOut), &agyRaw); err != nil {
+			t.Fatalf("antigravity invalid JSON %q: %v", agyOut, err)
+		}
+		steps, ok := agyRaw["injectSteps"].([]any)
+		if !ok || len(steps) != 1 {
+			t.Fatalf("antigravity injectSteps invalid: %v", agyRaw)
+		}
+		stepMap := steps[0].(map[string]any)
+		sysMsg := stepMap["systemMessage"].(map[string]any)
+		if _, hasMeta := sysMsg["metadata"]; hasMeta {
+			t.Fatalf("antigravity systemMessage must NOT contain metadata: %v", sysMsg)
+		}
+		assertReminderContents(t, sysMsg["systemMessage"].(string))
+
+		// Cursor beforeSubmitPrompt
+		curStdin := `{"hook_event_name":"beforeSubmitPrompt","conversation_id":"cur-5","workspace_roots":[` + mustJSON(projDir) + `]}`
+		curOut, _ := runCLI([]string{"hook", "--client", "cursor", "--event", "beforeSubmitPrompt"}, curStdin)
+		var curPayload map[string]any
+		if err := json.Unmarshal([]byte(curOut), &curPayload); err != nil {
+			t.Fatalf("cursor invalid JSON %q: %v", curOut, err)
+		}
+		if curPayload["continue"] != true {
+			t.Fatalf("cursor beforeSubmitPrompt continue = %v, want true", curPayload["continue"])
+		}
+		assertReminderContents(t, curPayload["additional_context"].(string))
+
+		// Cursor sessionStart
+		curSessOut, _ := runCLI([]string{"hook", "--client", "cursor", "--event", "sessionStart", "--project", projDir}, `{}`)
+		var curSessPayload map[string]any
+		if err := json.Unmarshal([]byte(curSessOut), &curSessPayload); err != nil {
+			t.Fatalf("cursor sessionStart invalid JSON %q: %v", curSessOut, err)
+		}
+		if _, hasContinue := curSessPayload["continue"]; hasContinue {
+			t.Fatalf("cursor sessionStart should not require continue key, got %v", curSessPayload)
+		}
+		assertReminderContents(t, curSessPayload["additional_context"].(string))
+	})
+
+	// Phase 3: Auto-detection test via env vars & stdin shapes
+	t.Run("auto_detect_clients", func(t *testing.T) {
+		outCursor, _ := runCLI([]string{"hook", "--client", "auto", "--project", projDir}, "{}", "CURSOR_VERSION=3.20.17")
+		if !strings.Contains(outCursor, `"additional_context"`) || !strings.Contains(outCursor, `"continue":true`) {
+			t.Fatalf("auto-detect cursor failed: %s", outCursor)
+		}
+
+		outAgy, _ := runCLI([]string{"hook", "--client", "auto", "--project", projDir}, "{}", "AGY_PLUGIN_ROOT=C:/plugins/todo")
+		if !strings.Contains(outAgy, `"injectSteps"`) {
+			t.Fatalf("auto-detect antigravity failed: %s", outAgy)
+		}
+
+		outCodex, _ := runCLI([]string{"hook", "--client", "auto", "--project", projDir}, "{}", "CODEX_HOME=C:/codex")
+		if !strings.Contains(outCodex, `"UserPromptSubmit"`) {
+			t.Fatalf("auto-detect codex failed: %s", outCodex)
+		}
+
+		outGem, _ := runCLI([]string{"hook", "--client", "auto", "--project", projDir}, "{}", "GEMINI_CLI=1")
+		if !strings.Contains(outGem, `"BeforeAgent"`) {
+			t.Fatalf("auto-detect gemini-cli failed: %s", outGem)
+		}
+
+		outClaude, _ := runCLI([]string{"hook", "--client", "auto"}, "{}", "CLAUDE_PROJECT_DIR="+projDir)
+		if !strings.Contains(outClaude, `"UserPromptSubmit"`) || !strings.Contains(outClaude, "claude-code-") {
+			t.Fatalf("auto-detect claude-code failed: %s", outClaude)
+		}
+	})
+}
+
+func TestHookNonHangingStdinTimeoutGuard(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(newHookTestTempDir(t), "todos.db")
+	projDir := t.TempDir()
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateTodo(ctx, store.CreateTodoInput{
+		ProjectPath: projDir,
+		Title:       "Non-hanging stdin test",
+		AgentID:     "tester",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close seed store: %v", err)
+	}
+
+	// Create an io.Pipe where we write JSON with BOM and intentionally do NOT close
+	// the writer (simulating Windows PowerShell wrapper holding stdin open).
+	pr, pw := io.Pipe()
+	writeDone := make(chan struct{})
+	go func() {
+		defer close(writeDone)
+		_, _ = pw.Write([]byte("\uFEFF" + `{"cwd":` + mustJSON(projDir) + `,"session_id":"hang-guard"}`))
+	}()
+
+	var stdout, stderr bytes.Buffer
+	start := time.Now()
+	hooks.Run(ctx, hooks.Options{
+		Client:       "claude-code",
+		DBPath:       dbPath,
+		Stdin:        pr,
+		Stdout:       &stdout,
+		Stderr:       &stderr,
+		StdinTimeout: 120 * time.Millisecond,
+		Getenv:       func(string) string { return "" },
+	})
+	elapsed := time.Since(start)
+	_ = pw.Close()
+	_ = pr.Close()
+	<-writeDone
+
+	if elapsed > 2*time.Second {
+		t.Fatalf("hook hung for %v despite timeout guard", elapsed)
+	}
+	if !strings.Contains(stdout.String(), "Non-hanging stdin test") || !strings.Contains(stdout.String(), "claude-code:hang-guard") {
+		t.Fatalf("expected buffered stdin payload & reminder, got: %s", stdout.String())
+	}
+}
+
+func mustJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func filteredEnv(base []string, drop ...string) []string {
+	dropSet := make(map[string]bool, len(drop))
+	for _, k := range drop {
+		dropSet[strings.ToUpper(k)] = true
+	}
+	out := make([]string, 0, len(base))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok && dropSet[strings.ToUpper(k)] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
