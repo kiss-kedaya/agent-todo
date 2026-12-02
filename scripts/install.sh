@@ -248,13 +248,13 @@ install_from_github_release() {
     fi
   done
 
-  if [[ "$os_name" == "darwin" && -d "${tmp_dir}/extract/Kedaya Todo.app" ]]; then
+  if [[ "$os_name" == "darwin" && -d "${tmp_dir}/extract/Agent Todo.app" ]]; then
     local app_target_dir="${HOME_DIR:-$HOME}/Applications"
     mkdir -p "$app_target_dir"
-    rm -rf "${app_target_dir}/Kedaya Todo.app"
-    cp -R "${tmp_dir}/extract/Kedaya Todo.app" "${app_target_dir}/Kedaya Todo.app"
-    xattr -dr com.apple.quarantine "${app_target_dir}/Kedaya Todo.app" 2>/dev/null || true
-    log_info "Installed macOS app bundle: ${app_target_dir}/Kedaya Todo.app"
+    rm -rf "${app_target_dir}/Agent Todo.app"
+    cp -R "${tmp_dir}/extract/Agent Todo.app" "${app_target_dir}/Agent Todo.app"
+    xattr -dr com.apple.quarantine "${app_target_dir}/Agent Todo.app" 2>/dev/null || true
+    log_info "Installed macOS app bundle: ${app_target_dir}/Agent Todo.app"
   fi
 
   return 0
@@ -344,10 +344,10 @@ fi
 "$CLI_BIN" "${ARGS[@]}"
 
 if [[ "$AS_JSON" -eq 0 && "$UNINSTALL" -eq 0 ]]; then
-  if [[ -d "${HOME_DIR:-$HOME}/Applications/Kedaya Todo.app" ]]; then
+  if [[ -d "${HOME_DIR:-$HOME}/Applications/Agent Todo.app" ]]; then
     log_info ""
-    log_info "Desktop sticky note installed at: ${HOME_DIR:-$HOME}/Applications/Kedaya Todo.app"
-    log_info "Launch anytime with: open \"${HOME_DIR:-$HOME}/Applications/Kedaya Todo.app\""
+    log_info "Desktop sticky note installed at: ${HOME_DIR:-$HOME}/Applications/Agent Todo.app"
+    log_info "Launch anytime with: open \"${HOME_DIR:-$HOME}/Applications/Agent Todo.app\""
   elif [[ -x "$DESKTOP_BIN" ]]; then
     log_info ""
     log_info "Desktop sticky note installed at: ${DESKTOP_BIN}"

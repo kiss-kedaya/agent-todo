@@ -1,6 +1,6 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "Kedaya Todo",
+  "name": "Agent Todo",
   "outputfilename": "todo-desktop",
   "frontend:dir": "frontend",
   "frontend:install": "pnpm install",

@@ -232,7 +232,7 @@ export function formatIncompleteChecklistMarkdown(
   projectName: string,
   incompleteTodos: Todo[],
 ): string {
-  const header = `## ${projectName || 'Kedaya Todo'} 未完成待办 (${incompleteTodos.length})`;
+  const header = `## ${projectName || 'Agent Todo'} 未完成待办 (${incompleteTodos.length})`;
   const lines = incompleteTodos.map((t) => formatTodoChecklistItem(t));
   return [header, ...lines].join('\n');
 }

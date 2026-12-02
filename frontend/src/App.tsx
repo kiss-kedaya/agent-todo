@@ -53,8 +53,8 @@ import type {
   UpdateInfo,
 } from './types/todo';
 
-const THEME_STORAGE_KEY = 'kedaya_todo_theme';
-const AGENT_STORAGE_KEY = 'kedaya_todo_agent_id';
+const THEME_STORAGE_KEY = 'agent_todo_theme';
+const AGENT_STORAGE_KEY = 'agent_todo_agent_id';
 const OPACITY_STEPS = [1.0, 0.9, 0.78] as const;
 const UNDO_DELAY_MS = 4500;
 
@@ -965,7 +965,7 @@ export function App() {
           >
             <StickyNote className="h-3.5 w-3.5" strokeWidth={2.1} />
           </span>
-          <span className="type-title truncate text-[12px] font-semibold">Kedaya Todo</span>
+          <span className="type-title truncate text-[12px] font-semibold">Agent Todo</span>
           <span
             className={`h-2 w-2 shrink-0 rounded-full transition-transform duration-150 ${
               livePulse ? 'scale-125' : 'scale-100'

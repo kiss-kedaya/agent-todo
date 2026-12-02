@@ -86,7 +86,7 @@ func main() {
 			WebviewIsTransparent: true,
 			WindowIsTranslucent:  true,
 			About: &mac.AboutInfo{
-				Title:   "Kedaya Todo",
+				Title:   "Agent Todo",
 				Message: "Cross-platform minimalist sticky-note & multi-agent project timeline.",
 			},
 		},

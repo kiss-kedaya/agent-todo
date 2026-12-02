@@ -67,7 +67,7 @@ $useGitHub = $FromGitHub -or (-not $isLocalRepo)
 
 if ([string]::IsNullOrWhiteSpace($BinDir)) {
     if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
-        $BinDir = Join-Path $env:LOCALAPPDATA "KedayaTodo\bin"
+        $BinDir = Join-Path $env:LOCALAPPDATA "AgentTodo\bin"
     } else {
         $BinDir = Join-Path $HOME ".local\bin"
     }

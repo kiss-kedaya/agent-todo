@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	windowTitle             = "Kedaya Todo"
+	windowTitle             = "Agent Todo"
 	defaultExpandedWidth    = 420
 	defaultExpandedHeight   = 660
 	normalWindowMinWidth    = 360

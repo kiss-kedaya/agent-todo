@@ -1,6 +1,6 @@
 <div align="center">
 
-# Kedaya Project Todo
+# Agent Todo
 
 **跨平台（macOS + Windows）极简质感桌面 Todo 小便签 · 多 Agent 防窜台协同引擎 · MCP / Skills / 回复前 Hooks 套件**
 
@@ -82,7 +82,7 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts
 curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash -s -- --scope both --project .
 ```
 
-> **安装产物位置**：Windows 默认在 `%LOCALAPPDATA%\KedayaTodo\bin\`（双击或运行 `todo-desktop.exe` 启动便签）；macOS 同时安装 `~/Applications/Kedaya Todo.app` 与 `~/.local/bin/todo-{cli,mcp,desktop}`。
+> **安装产物位置**：Windows 默认在 `%LOCALAPPDATA%\AgentTodo\bin\`（双击或运行 `todo-desktop.exe` 启动便签）；macOS 同时安装 `~/Applications/Agent Todo.app` 与 `~/.local/bin/todo-{cli,mcp,desktop}`。
 
 ---
 
@@ -92,7 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts
 1. **聊完忘了确认 / 任务石沉大海**：AI 写好方案等你回复确认，忙起来切去别的窗口，第二天完全忘了这件事做没做。
 2. **多 Agent 同项目窜台覆盖**：两个 Agent 同时推进同一个仓库，不知道谁写了哪条待办、谁在负责哪一项，互相抢活或错标完成。
 
-**Kedaya Project Todo** 用一套本地零依赖闭环彻底解决这两个问题：
+**Agent Todo** 用一套本地零依赖闭环彻底解决这两个问题：
 - **桌面极简时间轴便签 (`todo-desktop`)**：常驻桌面最前，暖纸 / 暗黑石墨双主题、三档透明度、迷你折叠条、窗口位置与偏好自动记忆；清晰呈现每条待办的 **写入者**、**归属 Agent**、**创建时间**、**完成时间**，支持 `待确认 (waiting)` 与超时「久未确认」轻提示，已完成项自动打勾、划线并视觉变暗。
 - **回复前非阻塞 Hooks (`todo-cli hook`)**：每次 AI 回复前自动扫描当前项目全部未完成 Todo 并注入提醒（恒定退出码 `0`，**只提醒不强行阻断回复**），优先高亮 `[WAIT]` 待确认任务，引导 AI 主动推进归属自己或未认领的待办。
 - **多 Agent 防窜台本地存储**：本机共享 SQLite WAL 数据库 + OS 文件锁（Windows `LockFileEx` / macOS `Flock`）+ `BEGIN IMMEDIATE` + 乐观锁 `version` + 不可变 `created_by` + `owner_agent` 归属拦截 + `todo_events` 操作审计日志，高并发不丢单、不窜台。
@@ -137,7 +137,7 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts
 
 `todo-mcp` 通过 Stdio 暴露 8 个标准 MCP 工具：`list_todos`、`create_todo`（支持 `open` / `waiting` / `in_progress`）、`claim_todo`、`update_todo`、`complete_todo`、`reopen_todo`、`delete_todo`、`list_projects`。
 
-命令行同样可直接操作同一本地数据库（Windows：`%APPDATA%\KedayaTodo\todos.db`；macOS：`~/Library/Application Support/KedayaTodo/todos.db`；支持 `TODO_DB_PATH` 覆写）：
+命令行同样可直接操作同一本地数据库（Windows：`%APPDATA%\AgentTodo\todos.db`；macOS：`~/Library/Application Support/AgentTodo/todos.db`；支持 `TODO_DB_PATH` 覆写）：
 
 ```bash
 # 创建待办 / 待确认项

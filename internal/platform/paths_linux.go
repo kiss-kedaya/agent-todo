@@ -12,8 +12,8 @@ import (
 )
 
 // DefaultDBPath returns the SQLite database path on Linux.
-// It honors TODO_DB_PATH when set, otherwise $XDG_DATA_HOME/kedaya-todo/todos.db
-// or ~/.local/share/kedaya-todo/todos.db.
+// It honors TODO_DB_PATH when set, otherwise $XDG_DATA_HOME/agent-todo/todos.db
+// or ~/.local/share/agent-todo/todos.db.
 func DefaultDBPath() (string, error) {
 	if override := strings.TrimSpace(os.Getenv("TODO_DB_PATH")); override != "" {
 		return filepath.Clean(override), nil
@@ -26,5 +26,5 @@ func DefaultDBPath() (string, error) {
 		}
 		dataHome = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(dataHome, "kedaya-todo", "todos.db"), nil
+	return filepath.Join(dataHome, "agent-todo", "todos.db"), nil
 }

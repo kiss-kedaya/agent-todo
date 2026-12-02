@@ -12,7 +12,7 @@ import (
 )
 
 // DefaultDBPath returns the SQLite database path on Windows.
-// It honors TODO_DB_PATH when set, otherwise %APPDATA%\KedayaTodo\todos.db.
+// It honors TODO_DB_PATH when set, otherwise %APPDATA%\AgentTodo\todos.db.
 func DefaultDBPath() (string, error) {
 	if override := strings.TrimSpace(os.Getenv("TODO_DB_PATH")); override != "" {
 		return filepath.Clean(override), nil
@@ -25,5 +25,5 @@ func DefaultDBPath() (string, error) {
 			return "", fmt.Errorf("resolve APPDATA/UserConfigDir: %w", err)
 		}
 	}
-	return filepath.Join(base, "KedayaTodo", "todos.db"), nil
+	return filepath.Join(base, "AgentTodo", "todos.db"), nil
 }

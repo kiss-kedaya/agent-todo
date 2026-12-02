@@ -95,7 +95,7 @@ func (a *App) defaultUpdaterConfig() updaterConfig {
 	}
 }
 
-// CheckForUpdates queries GitHub Releases for a newer version of Kedaya Todo.
+// CheckForUpdates queries GitHub Releases for a newer version of Agent Todo.
 func (a *App) CheckForUpdates() (UpdateInfo, error) {
 	return checkForUpdatesWithConfig(context.Background(), a.defaultUpdaterConfig())
 }
@@ -194,7 +194,7 @@ func checkForUpdatesWithConfig(ctx context.Context, cfg updaterConfig) (UpdateIn
 		return UpdateInfo{}, fmt.Errorf("build update check request: %w", err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "KedayaTodo/"+normalizeVersionString(cfg.currentVersion))
+	req.Header.Set("User-Agent", "AgentTodo/"+normalizeVersionString(cfg.currentVersion))
 
 	client := cfg.httpClient
 	if client == nil {
@@ -365,7 +365,7 @@ func applyUpdateWithConfig(ctx context.Context, cfg updaterConfig) (UpdateApplyR
 	// Update macOS .app Info.plist version when running inside an app bundle.
 	if cfg.goos == "darwin" && strings.EqualFold(filepath.Base(exeDir), "MacOS") {
 		contentsDir := filepath.Dir(exeDir)
-		extractedPlist := filepath.Join(extractDir, "Kedaya Todo.app", "Contents", "Info.plist")
+		extractedPlist := filepath.Join(extractDir, "Agent Todo.app", "Contents", "Info.plist")
 		targetPlist := filepath.Join(contentsDir, "Info.plist")
 		if _, statErr := os.Stat(extractedPlist); statErr == nil {
 			if _, targetErr := os.Stat(targetPlist); targetErr == nil {
@@ -486,7 +486,7 @@ func downloadFileVerifiedHost(ctx context.Context, client *http.Client, rawURL, 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "KedayaTodo-Updater")
+	req.Header.Set("User-Agent", "AgentTodo-Updater")
 
 	resp, err := checkClient.Do(req)
 	if err != nil {

@@ -3,7 +3,7 @@ name: project-todo
 description: Manage per-project multi-agent Todos via MCP and non-blocking pre-response hooks. Use when checking, creating, claiming, updating, or completing project tasks, preventing cross-agent task mixups, or installing project-todo from GitHub across Claude Code, Codex, Gemini CLI, Antigravity, and Cursor.
 ---
 
-# Project Todo (`project-todo`)
+# Agent Todo (`project-todo`)
 
 Cross-platform, local-first project Todo system for multi-agent workflows (<https://github.com/kiss-kedaya/agent-todo>). All AI clients share a single per-machine SQLite WAL store keyed by canonical project root (git top-level directory or normalized directory path), with immutable `created_by`, strict `owner_agent` ownership guards, and optimistic `version` concurrency control.
 
@@ -47,7 +47,7 @@ When a user asks to install or configure `project-todo` from GitHub (`https://gi
 
 4. **Post-install verification**:
    - Confirm `todo-cli install --dry-run --json` reports `unchanged` (idempotent).
-   - Tell the user where the desktop sticky note was installed (`%LOCALAPPDATA%\KedayaTodo\bin\todo-desktop.exe` on Windows, `~/Applications/Kedaya Todo.app` or `~/.local/bin/todo-desktop` on macOS).
+   - Tell the user where the desktop sticky note was installed (`%LOCALAPPDATA%\AgentTodo\bin\todo-desktop.exe` on Windows, `~/Applications/Agent Todo.app` or `~/.local/bin/todo-desktop` on macOS).
    - For **Codex**, inform the user to approve the newly added `UserPromptSubmit` hook once via `/hooks` in Codex (Codex skips unapproved hooks until trusted in `[hooks.state]`).
 
 ## 2. Multi-Agent Anti-Mixup Workflow

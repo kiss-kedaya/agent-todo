@@ -1,6 +1,6 @@
 <div align="center">
 
-# Kedaya Project Todo
+# Agent Todo
 
 **Cross-platform (macOS + Windows) Minimalist Desktop Todo Sticky Note · Multi-Agent Anti-Mixup Store · MCP / Skills / Pre-Reply Hooks Suite**
 
@@ -82,7 +82,7 @@ Install for both user and current project scope:
 curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash -s -- --scope both --project .
 ```
 
-> **Installed Paths**: Windows installs to `%LOCALAPPDATA%\KedayaTodo\bin\` (`todo-desktop.exe`); macOS installs both `~/Applications/Kedaya Todo.app` and `~/.local/bin/todo-{cli,mcp,desktop}`.
+> **Installed Paths**: Windows installs to `%LOCALAPPDATA%\AgentTodo\bin\` (`todo-desktop.exe`); macOS installs both `~/Applications/Agent Todo.app` and `~/.local/bin/todo-{cli,mcp,desktop}`.
 
 ---
 
@@ -90,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts
 
 - **Minimalist Desktop Sticky Note (`todo-desktop`)**: Frameless Wails v2 + React + Tailwind v4 app featuring Warm Paper & Obsidian Graphite themes, always-on-top pinning, 3-step window opacity (`100% / 90% / 78%`), Mini Sticky Mode, automatic window bounds & preference persistence, bespoke popover selectors (zero ugly OS `<select>` popups), and left status accent rails.
 - **Timeline with Anti-Forgetting `waiting` State**: Daily-grouped chronological timeline displaying explicit `created_by`, `owner_agent`, `created_at`, and `completed_at` fields. Highlights stale `waiting` items so forgotten confirmations surface immediately; completed items feature checkmark, strikethrough, and dimmed styling.
-- **Multi-Agent Anti-Mixup Local Store**: Shared per-machine SQLite WAL database (`%APPDATA%\KedayaTodo\todos.db` on Windows, `~/Library/Application Support/KedayaTodo/todos.db` on macOS, or `TODO_DB_PATH`) with OS advisory locks (`LockFileEx` / `Flock`), `BEGIN IMMEDIATE`, optimistic `version` CAS, immutable `created_by`, strict `owner_agent` guards, and a `todo_events` audit log.
+- **Multi-Agent Anti-Mixup Local Store**: Shared per-machine SQLite WAL database (`%APPDATA%\AgentTodo\todos.db` on Windows, `~/Library/Application Support/AgentTodo/todos.db` on macOS, or `TODO_DB_PATH`) with OS advisory locks (`LockFileEx` / `Flock`), `BEGIN IMMEDIATE`, optimistic `version` CAS, immutable `created_by`, strict `owner_agent` guards, and a `todo_events` audit log.
 - **Non-Blocking Pre-Response Hooks (`todo-cli hook`)**: Inspects all incomplete project todos before every AI reply and injects structured reminders (highlighting `[WAIT]` tasks) while always exiting `0` so replies are never forcefully blocked.
 - **Built-in GitHub Release Updater**: Silently checks GitHub Releases on startup and supports manual checking from the footer version badge. When an update is available, pull the verified archive directly from GitHub, check SHA256, swap binaries safely, and relaunch in one click.
 
