@@ -1,0 +1,31 @@
+# Compiled binaries & build outputs
+/bin/
+/build/
+.wails/
+*.exe
+*.dll
+*.so
+*.dylib
+*.app/
+
+# Frontend dependencies, bundles & generated Wails bindings
+frontend/node_modules/
+frontend/dist/
+frontend/src/wailsjs/
+
+# Local SQLite databases, locks, logs & backups
+*.db
+*.db-wal
+*.db-shm
+*.db.lock
+*.log
+*.bak*
+
+# OS, editor, environment & local agent state
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+.env*
+.agents/
