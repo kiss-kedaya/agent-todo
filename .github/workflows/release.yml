@@ -258,9 +258,10 @@ jobs:
             '  ```' \
             '' \
             '### 本版亮点 / Highlights' \
+            '- **Antigravity 回复前 Hook 去重优化**：`PreInvocation` 识别 `invocationNum > 1` 时静默放行 `{}`，单轮多工具调用只注入一次提醒，不再重复刷屏上下文；同时兼容 camelCase `hookEventName`。' \
+            '- **Antigravity Skill 路径对齐官方规范**：独立安装或全量安装时统一写入 `~/.gemini/config/skills/project-todo/SKILL.md` 与共享 `~/.agents/skills/project-todo/SKILL.md`。' \
             '- **内置 GitHub 更新提醒与一键拉取热更新**：启动后台静默检测 Releases，有新版本时底栏轻点亮起提示，点击即可从 GitHub 拉取压缩包、校验 SHA256 并平滑替换重启。' \
-            '- **Design Engineering 级 UI 精雕**：全面遵循 `emil-design-eng` / `apple-design` / `frontend-design` / `break-ui` 标准——锚点 `transform-origin` 浮层、全按钮按压微反馈、Sonner 悬停暂停撤销 Toast、分段筛选槽、卡片左缘状态色条、滚动边缘渐隐与 320px 极窄视口防爆框保护。' \
-            '- **双语图文文档**：`README.md` 默认简体中文 + 高保真双主题/浮层/迷你模式截图画廊，配套 `README.en.md` 英文版入口。' \
+            '- **Design Engineering 级 UI 精雕 & 双语图文文档**：全面统一品牌为 **Agent Todo**，配套中英双语高保真 README。' \
             '' \
             '### Prebuilt Assets' \
             '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \

@@ -445,7 +445,7 @@ enabled = true
 		filepath.Join(claudeHome, "skills", "project-todo", "SKILL.md"),
 		filepath.Join(codexHome, "skills", "project-todo", "SKILL.md"),
 		filepath.Join(geminiHome, "skills", "project-todo", "SKILL.md"),
-		filepath.Join(geminiHome, "antigravity", "skills", "project-todo", "SKILL.md"),
+		filepath.Join(agyConfigDir, "skills", "project-todo", "SKILL.md"),
 		filepath.Join(cursorHome, "skills", "project-todo", "SKILL.md"),
 		filepath.Join(agentsHome, "skills", "project-todo", "SKILL.md"),
 		filepath.Join(projectDir, ".claude", "skills", "project-todo", "SKILL.md"),

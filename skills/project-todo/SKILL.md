@@ -104,5 +104,5 @@ Before each reply, your AI client hook runs:
 | `claude-code` | `~/.claude.json` / `<proj>/.mcp.json` | `UserPromptSubmit` in `settings.json` | `~/.claude/skills/project-todo/` |
 | `codex` | `~/.codex/config.toml` (`[mcp_servers.project-todo]`) | `UserPromptSubmit` in `hooks.json` | `~/.codex/skills/` & `~/.agents/skills/` |
 | `gemini-cli` | `~/.gemini/settings.json` (`command`, `args` only) | `BeforeAgent` in `settings.json` (`timeout: 5000` ms) | `~/.gemini/skills/` & `~/.agents/skills/` |
-| `antigravity` | `~/.gemini/config/mcp_config.json` / `<proj>/.agents/mcp_config.json` | Flat `PreInvocation` under `project-todo-reminder` in `hooks.json` | `~/.gemini/antigravity/skills/` & `~/.agents/skills/` |
+| `antigravity` | `~/.gemini/config/mcp_config.json` / `<proj>/.agents/mcp_config.json` | Flat `PreInvocation` under `project-todo-reminder` in `hooks.json` | `~/.gemini/config/skills/` & `~/.agents/skills/` |
 | `cursor` | `~/.cursor/mcp.json` | `sessionStart` & `beforeSubmitPrompt` in `hooks.json` | `~/.cursor/skills/`, `~/.agents/skills/`, `<proj>/.cursor/rules/project-todo.mdc` |

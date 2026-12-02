@@ -48,11 +48,13 @@ type Options struct {
 
 type stdinPayload struct {
 	HookEventName  string   `json:"hook_event_name"`
+	HookEventCamel string   `json:"hookEventName"`
 	SessionID      string   `json:"session_id"`
 	ConversationID string   `json:"conversation_id"`
 	ConvIDCamel    string   `json:"conversationId"`
 	TurnID         string   `json:"turn_id"`
 	AgentType      string   `json:"agent_type"`
+	InvocationNum  *int     `json:"invocationNum"`
 	CWD            string   `json:"cwd"`
 	WorkspacePaths []string `json:"workspacePaths"`
 	WorkspaceRoots []string `json:"workspace_roots"`
@@ -87,6 +89,16 @@ func Run(ctx context.Context, opts Options) {
 
 	client := resolveClient(opts.Client, payload, opts.Getenv)
 	event := resolveEvent(client, opts.Event, payload)
+
+	// Antigravity invokes PreInvocation before every model call inside a multi-tool
+	// turn (incrementing invocationNum on each step). Only inject on the initial
+	// model call (invocationNum <= 1 or omitted) so long tool loops are not spammed.
+	if client == ClientAntigravity &&
+		strings.EqualFold(event, "PreInvocation") &&
+		payload.InvocationNum != nil && *payload.InvocationNum > 1 {
+		writeQuietPass(opts.Stdout, client, event)
+		return
+	}
 
 	projPath := firstNonEmpty(
 		opts.ProjectPath,
@@ -216,7 +228,7 @@ func resolveClient(flagClient string, p stdinPayload, getenv func(string) string
 }
 
 func resolveEvent(client ClientProfile, flagEvent string, p stdinPayload) string {
-	ev := firstNonEmpty(flagEvent, p.HookEventName)
+	ev := firstNonEmpty(flagEvent, p.HookEventName, p.HookEventCamel)
 	if ev != "" {
 		return ev
 	}

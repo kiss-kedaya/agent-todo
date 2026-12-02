@@ -210,7 +210,7 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 		assertReminderContents(t, gemPayload.HookSpecificOutput.AdditionalContext)
 
 		// Antigravity (NO metadata field inside systemMessage!)
-		agyStdin := `{"conversationId":"conv-77","workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":1,"workspacePaths":[` + mustJSON(projDir) + `]}`
 		agyOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyStdin)
 		var agyRaw map[string]any
 		if err := json.Unmarshal([]byte(agyOut), &agyRaw); err != nil {
@@ -226,6 +226,20 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 			t.Fatalf("antigravity systemMessage must NOT contain metadata: %v", sysMsg)
 		}
 		assertReminderContents(t, sysMsg["systemMessage"].(string))
+
+		// Antigravity mid-turn PreInvocation (invocationNum > 1) must quiet-pass {} to avoid spamming tool loops.
+		agyRepeatStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":2,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyRepeatOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyRepeatStdin)
+		if strings.TrimSpace(agyRepeatOut) != "{}" {
+			t.Fatalf("antigravity invocationNum=2 expected quiet {}, got %q", agyRepeatOut)
+		}
+
+		// Antigravity SessionStart (camelCase hookEventName) still injects even if invocationNum > 1.
+		agySessionStdin := `{"conversationId":"conv-77","hookEventName":"SessionStart","invocationNum":2,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		agySessionOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agySessionStdin)
+		if !strings.Contains(agySessionOut, `"injectSteps"`) {
+			t.Fatalf("antigravity SessionStart expected injectSteps, got %q", agySessionOut)
+		}
 
 		// Cursor beforeSubmitPrompt
 		curStdin := `{"hook_event_name":"beforeSubmitPrompt","conversation_id":"cur-5","workspace_roots":[` + mustJSON(projDir) + `]}`

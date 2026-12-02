@@ -82,18 +82,7 @@ func resolvePaths(opts Options) (resolvedPaths, error) {
 		return p, fmt.Errorf("resolve antigravity config dir: %w", err)
 	}
 
-	switch {
-	case strings.TrimSpace(opts.GeminiHome) != "":
-		p.agySkillsDir = filepath.Join(p.geminiHome, "antigravity", "skills")
-	case strings.TrimSpace(opts.AgyConfigDir) != "":
-		if filepath.Base(p.agyConfigDir) == "config" {
-			p.agySkillsDir = filepath.Join(filepath.Dir(p.agyConfigDir), "antigravity", "skills")
-		} else {
-			p.agySkillsDir = filepath.Join(p.agyConfigDir, "antigravity", "skills")
-		}
-	default:
-		p.agySkillsDir = filepath.Join(p.geminiHome, "antigravity", "skills")
-	}
+	p.agySkillsDir = filepath.Join(p.agyConfigDir, "skills")
 
 	if p.cursorHome, err = resolveDirOverride(opts.CursorHome, func() string {
 		return filepath.Join(p.userHome, ".cursor")

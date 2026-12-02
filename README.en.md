@@ -118,7 +118,7 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts
 | `claude-code` | `~/.claude.json` / `<proj>/.mcp.json` | `UserPromptSubmit` (`settings.json`) | `~/.claude/skills/project-todo/SKILL.md` |
 | `codex` | `~/.codex/config.toml` (`[mcp_servers.project-todo]`) | `UserPromptSubmit` (`hooks.json`) | `~/.codex/skills/` & `~/.agents/skills/` |
 | `gemini-cli` | `~/.gemini/settings.json` | `BeforeAgent` (`settings.json`, `5000ms`) | `~/.gemini/skills/` & `~/.agents/skills/` |
-| `antigravity` | `~/.gemini/config/mcp_config.json` / `<proj>/.agents/mcp_config.json` | Flat `PreInvocation` (`hooks.json`) | `~/.gemini/antigravity/skills/` & `~/.agents/skills/` |
+| `antigravity` | `~/.gemini/config/mcp_config.json` / `<proj>/.agents/mcp_config.json` | Flat `PreInvocation` (`hooks.json`) | `~/.gemini/config/skills/` & `~/.agents/skills/` |
 | `cursor` | `~/.cursor/mcp.json` | `sessionStart` + `beforeSubmitPrompt` (`hooks.json`) | `~/.cursor/skills/`, `<proj>/.cursor/rules/project-todo.mdc` |
 
 - **Codex Note**: After installing or updating hooks, run `/hooks` once inside Codex to trust the `UserPromptSubmit` entry.

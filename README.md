@@ -124,7 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts
 | **Claude Code** (`claude-code`) | `~/.claude.json` / `<项目>/.mcp.json` | `UserPromptSubmit` (`settings.json`) | `~/.claude/skills/project-todo/SKILL.md` |
 | **Codex** (`codex`) | `~/.codex/config.toml` (`[mcp_servers.project-todo]`) | `UserPromptSubmit` (`hooks.json`) | `~/.codex/skills/` 与 `~/.agents/skills/` |
 | **Gemini CLI** (`gemini-cli`) | `~/.gemini/settings.json` | `BeforeAgent` (`settings.json`, `5000ms`) | `~/.gemini/skills/` 与 `~/.agents/skills/` |
-| **Antigravity** (`antigravity`) | `~/.gemini/config/mcp_config.json` / `<项目>/.agents/mcp_config.json` | 扁平 `PreInvocation` (`hooks.json`) | `~/.gemini/antigravity/skills/` 与 `~/.agents/skills/` |
+| **Antigravity** (`antigravity`) | `~/.gemini/config/mcp_config.json` / `<项目>/.agents/mcp_config.json` | 扁平 `PreInvocation` (`hooks.json`) | `~/.gemini/config/skills/` 与 `~/.agents/skills/` |
 | **Cursor** (`cursor`) | `~/.cursor/mcp.json` | `sessionStart` + `beforeSubmitPrompt` (`hooks.json`) | `~/.cursor/skills/`、`<项目>/.cursor/rules/project-todo.mdc` |
 
 **客户端说明**：
