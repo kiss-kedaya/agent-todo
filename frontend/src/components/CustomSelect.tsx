@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { formatMiddleEllipsis } from '../lib/format';
 
 export interface CustomSelectOption {
   value: string;
@@ -112,8 +113,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         aria-haspopup="listbox"
         title={title ?? selectedOption?.subtitle ?? selectedOption?.label}
         onClick={toggleOpen}
-        className={`hover-surface flex w-full items-center justify-between gap-1.5 border text-left transition-all ${
-          isSm ? 'h-7 rounded-lg px-2 text-xs font-medium' : 'h-6 rounded-md px-1.5 text-[10.5px] font-medium'
+        className={`hover-surface pressable flex w-full items-center justify-between gap-1.5 border text-left ${
+          isSm
+            ? 'h-7 rounded-lg px-2 text-xs font-medium'
+            : 'h-6 rounded-md px-1.5 text-[10.5px] font-medium'
         }`}
         style={{
           backgroundColor: activeTint ? 'var(--paper-accent-soft)' : 'var(--paper-card)',
@@ -123,7 +126,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               ? 'var(--paper-accent-ring)'
               : 'var(--paper-border-strong)',
           color: activeTint ? 'var(--paper-accent)' : 'var(--paper-ink)',
-          boxShadow: open ? '0 0 0 2px var(--paper-accent-soft)' : undefined,
+          boxShadow: open ? '0 0 0 2.5px var(--paper-accent-soft)' : undefined,
         }}
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -146,7 +149,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             open ? 'rotate-180' : 'rotate-0'
           }`}
           strokeWidth={2}
-          style={{ color: activeTint ? 'var(--paper-accent)' : 'var(--paper-ink-faint)' }}
+          style={{
+            color: activeTint ? 'var(--paper-accent)' : 'var(--paper-ink-faint)',
+            transitionTimingFunction: 'var(--ease-out)',
+          }}
           aria-hidden="true"
         />
       </button>
@@ -156,15 +162,14 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          className={`animate-popover-in sticky-scroll absolute top-[calc(100%+5px)] z-50 max-h-60 overflow-y-auto rounded-xl border p-1 ${
+          className={`popover-enter popover-surface sticky-scroll absolute top-[calc(100%+5px)] z-50 max-h-60 overflow-y-auto rounded-xl border p-1 ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
           style={{
-            minWidth: menuMinWidth ? `${menuMinWidth}px` : '100%',
-            maxWidth: '296px',
-            backgroundColor: 'var(--paper-popover-bg)',
+            minWidth: menuMinWidth ? `min(${menuMinWidth}px, calc(100vw - 24px))` : '100%',
+            maxWidth: 'min(296px, calc(100vw - 24px))',
             borderColor: 'var(--paper-border-strong)',
-            boxShadow: 'var(--paper-popover-shadow)',
+            transformOrigin: align === 'right' ? 'top right' : 'top left',
           }}
         >
           {options.map((opt, idx) => {
@@ -181,7 +186,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors"
+                className="pressable flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left"
                 style={{
                   backgroundColor: isSelected
                     ? 'var(--paper-accent-soft)'
@@ -206,6 +211,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                       className={`truncate text-[11.5px] leading-snug ${
                         isSelected ? 'font-semibold' : 'font-medium'
                       }`}
+                      title={opt.label}
                     >
                       {opt.label}
                     </span>
@@ -229,7 +235,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                       style={{ color: 'var(--paper-ink-faint)' }}
                       title={opt.subtitle}
                     >
-                      {opt.subtitle}
+                      {formatMiddleEllipsis(opt.subtitle, 36)}
                     </span>
                   )}
                 </span>

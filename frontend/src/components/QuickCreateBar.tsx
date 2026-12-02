@@ -107,7 +107,7 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
             onClick={() => setDetailsOpen((prev) => !prev)}
             title={detailsOpen ? '收起备注与初始状态' : '展开备注与初始状态'}
             aria-label={detailsOpen ? '收起备注与初始状态' : '展开备注与初始状态'}
-            className="hover-surface no-drag flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors"
+            className="hover-surface pressable-icon no-drag flex h-5 w-5 shrink-0 items-center justify-center rounded-md"
             style={{
               backgroundColor:
                 detailsOpen || notes.trim() || initialStatus === 'waiting'
@@ -128,7 +128,7 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
           disabled={busy || !parsed.title}
           title="回车立即创建"
           aria-label="创建待办"
-          className="no-drag flex h-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[10.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-35"
+          className="pressable no-drag flex h-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[10.5px] font-medium text-white hover:opacity-95 disabled:opacity-35"
           style={{ backgroundColor: 'var(--paper-accent)' }}
         >
           <CornerDownLeft className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
@@ -140,19 +140,20 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
         <div className="flex flex-wrap items-center gap-1 px-0.5 text-[10.5px]">
           {parsed.ownerAgent && (
             <span
-              className="font-mono-tabular inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
+              className="font-mono-tabular inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium"
               style={{
                 backgroundColor: 'var(--paper-accent-soft)',
                 color: 'var(--paper-accent)',
               }}
+              title={`@${parsed.ownerAgent}`}
             >
               <Bot className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span>@{parsed.ownerAgent}</span>
+              <span className="truncate">@{parsed.ownerAgent}</span>
               <button
                 type="button"
                 onClick={handleClearParsedOwner}
                 aria-label="移除指定归属 Agent"
-                className="ml-0.5 rounded-full hover:opacity-75"
+                className="pressable-icon ml-0.5 shrink-0 rounded-full hover:opacity-75"
               >
                 <X className="h-2.5 w-2.5" strokeWidth={2.4} aria-hidden="true" />
               </button>
@@ -164,14 +165,15 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
               key={agent}
               type="button"
               onClick={() => handleSelectAgentChip(agent)}
-              className="font-mono-tabular inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] transition-colors hover:opacity-90"
+              title={`@${agent}`}
+              className="pressable font-mono-tabular inline-flex max-w-full items-center gap-0.5 truncate rounded-full border px-1.5 py-0.5 text-[10px]"
               style={{
                 borderColor: 'var(--paper-border-strong)',
                 backgroundColor: 'var(--paper-elevated)',
                 color: 'var(--paper-ink-muted)',
               }}
             >
-              <span>@{agent}</span>
+              <span className="truncate">@{agent}</span>
             </button>
           ))}
         </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Bot, Clock, Maximize2 } from 'lucide-react';
+import { formatCount } from '../lib/format';
 import type { Todo } from '../types/todo';
 import { QuickCreateBar } from './QuickCreateBar';
 
@@ -35,7 +36,7 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
   const remaining = Math.max(0, sorted.length - topThree.length);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 py-2 sticky-scroll">
+    <div className="sticky-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 py-2">
       <QuickCreateBar
         inputRef={quickInputRef}
         knownAgents={knownAgents}
@@ -57,7 +58,7 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
           <button
             type="button"
             onClick={onExpand}
-            className="no-drag inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium"
+            className="pressable no-drag inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium"
             style={{
               backgroundColor: 'var(--paper-accent-soft)',
               color: 'var(--paper-accent)',
@@ -73,15 +74,22 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
             const isOwnedByOther = Boolean(todo.owner_agent && todo.owner_agent !== currentAgentId);
             const isWaiting = todo.status === 'waiting';
             const isInProgress = todo.status === 'in_progress';
+            const accentLeft = isWaiting
+              ? 'var(--paper-waiting)'
+              : isInProgress
+                ? 'var(--paper-accent)'
+                : 'var(--paper-border-strong)';
             return (
               <li
                 key={todo.id}
-                className="flex items-center gap-2 rounded-lg border px-2 py-1 text-[11.5px]"
+                className="flex items-center gap-2 rounded-lg border py-1 pr-2 pl-2 text-[11.5px]"
                 style={{
                   backgroundColor: 'var(--paper-card)',
                   borderColor: isWaiting
                     ? 'var(--paper-waiting-ring)'
                     : 'var(--paper-border-strong)',
+                  borderLeftWidth: '2.5px',
+                  borderLeftColor: accentLeft,
                 }}
               >
                 <button
@@ -94,7 +102,7 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
                       : '点击标记完成'
                   }
                   aria-label={`完成 ${todo.title}`}
-                  className="hover-surface no-drag flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="hover-surface pressable-icon no-drag flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border disabled:cursor-not-allowed disabled:opacity-45"
                   style={{
                     borderColor: isWaiting
                       ? 'var(--paper-waiting)'
@@ -112,13 +120,13 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
                 </span>
                 {isWaiting && (
                   <span
-                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium"
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium whitespace-nowrap"
                     style={{
                       backgroundColor: 'var(--paper-waiting-soft)',
                       color: 'var(--paper-waiting)',
                     }}
                   >
-                    <Clock className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                    <Clock className="h-2.5 w-2.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
                     <span>待确认</span>
                   </span>
                 )}
@@ -146,11 +154,11 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
           <button
             type="button"
             onClick={onExpand}
-            className="no-drag inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium hover:underline"
+            className="pressable no-drag inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium hover:underline"
             style={{ color: 'var(--paper-accent)' }}
           >
             <Maximize2 className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
-            <span>还有 {remaining} 条待办，展开查看</span>
+            <span className="font-mono-tabular">还有 {formatCount(remaining)} 条待办，展开查看</span>
           </button>
         </div>
       )}

@@ -66,15 +66,15 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
           setDraft(agentId);
           setOpen((prev) => !prev);
         }}
-        title="点击切换当前桌面操作 Agent 身份"
+        title={`当前操作身份：${agentId}（点击切换）`}
         aria-label="切换当前操作身份"
         aria-expanded={open}
-        className="hover-surface font-mono-tabular inline-flex h-7 max-w-[116px] shrink-0 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-all"
+        className="hover-surface pressable font-mono-tabular inline-flex h-7 max-w-[98px] shrink-0 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium min-[380px]:max-w-[116px]"
         style={{
           borderColor: open ? 'var(--paper-accent)' : 'var(--paper-border-strong)',
           backgroundColor: open ? 'var(--paper-accent-soft)' : 'var(--paper-card)',
           color: open ? 'var(--paper-accent)' : 'var(--paper-ink-muted)',
-          boxShadow: open ? '0 0 0 2px var(--paper-accent-soft)' : undefined,
+          boxShadow: open ? '0 0 0 2.5px var(--paper-accent-soft)' : undefined,
         }}
       >
         <UserCog className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
@@ -85,17 +85,17 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
         <div
           role="dialog"
           aria-label="设置当前操作身份"
-          className="animate-popover-in absolute top-[calc(100%+5px)] right-0 z-50 w-[236px] rounded-xl border p-2.5"
+          className="popover-enter popover-surface absolute top-[calc(100%+5px)] right-0 z-50 rounded-xl border p-2.5"
           style={{
-            backgroundColor: 'var(--paper-popover-bg)',
+            width: 'min(242px, calc(100vw - 24px))',
             borderColor: 'var(--paper-border-strong)',
-            boxShadow: 'var(--paper-popover-shadow)',
+            transformOrigin: 'top right',
           }}
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold">
               <UserCog
-                className="h-3.5 w-3.5"
+                className="h-3.5 w-3.5 shrink-0"
                 strokeWidth={2}
                 style={{ color: 'var(--paper-accent)' }}
                 aria-hidden="true"
@@ -106,7 +106,7 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
               type="button"
               onClick={() => setOpen(false)}
               aria-label="关闭"
-              className="hover-surface flex h-5 w-5 items-center justify-center rounded-md transition-colors"
+              className="hover-surface pressable-icon flex h-5 w-5 items-center justify-center rounded-md"
               style={{ color: 'var(--paper-ink-faint)' }}
             >
               <X className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
@@ -145,7 +145,8 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
                         onSave(preset);
                         setOpen(false);
                       }}
-                      className="font-mono-tabular rounded-full border px-2 py-0.5 text-[10px] transition-colors"
+                      title={preset}
+                      className="pressable font-mono-tabular max-w-full truncate rounded-full border px-2 py-0.5 text-[10px]"
                       style={
                         isCurrent
                           ? {
@@ -171,7 +172,7 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="hover-surface rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors"
+                className="hover-surface pressable rounded-lg border px-2.5 py-1 text-[11px] font-medium"
                 style={{
                   borderColor: 'var(--paper-border)',
                   color: 'var(--paper-ink-muted)',
@@ -181,7 +182,7 @@ export const AgentIdentityPopover: React.FC<AgentIdentityPopoverProps> = ({
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium text-white transition-opacity hover:opacity-90"
+                className="pressable inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-95"
                 style={{ backgroundColor: 'var(--paper-accent)' }}
               >
                 <Check className="h-3 w-3" strokeWidth={2.4} aria-hidden="true" />

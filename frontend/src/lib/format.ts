@@ -67,6 +67,28 @@ export function formatError(err: unknown): string {
   }
 }
 
+/**
+ * Truncates long paths or identifiers in the middle so both root context and
+ * the distinguishing trailing folder/segment remain legible (break-ui pattern).
+ */
+export function formatMiddleEllipsis(raw: string, maxLen = 34): string {
+  const s = raw.trim();
+  if (s.length <= maxLen || maxLen < 10) {
+    return s;
+  }
+  const head = Math.ceil((maxLen - 1) * 0.42);
+  const tail = maxLen - 1 - head;
+  return `${s.slice(0, head)}…${s.slice(-tail)}`;
+}
+
+/**
+ * Formats counts compactly with locale grouping for large numbers (e.g. 1,284).
+ */
+export function formatCount(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  return new Intl.NumberFormat('en-US').format(Math.max(0, Math.trunc(n)));
+}
+
 export interface ParsedInlineAgent {
   title: string;
   ownerAgent: string;

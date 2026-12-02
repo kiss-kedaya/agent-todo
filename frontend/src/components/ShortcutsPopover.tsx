@@ -22,18 +22,16 @@ export const ShortcutsPopover: React.FC<ShortcutsPopoverProps> = ({ open, onClos
 
   return (
     <div
-      className="no-drag fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-3 backdrop-blur-[1px]"
+      className="no-drag fixed inset-0 z-50 flex items-center justify-center bg-black/28 p-3 backdrop-blur-[2px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="键盘快捷键"
     >
       <div
-        className="animate-toast-in w-full max-w-[320px] rounded-xl border p-3"
+        className="modal-enter popover-surface w-full max-w-[320px] rounded-xl border p-3"
         style={{
-          backgroundColor: 'var(--paper-card)',
           borderColor: 'var(--paper-border-strong)',
-          boxShadow: 'var(--paper-shadow-hover)',
           color: 'var(--paper-ink)',
         }}
         onClick={(e) => e.stopPropagation()}
@@ -44,7 +42,7 @@ export const ShortcutsPopover: React.FC<ShortcutsPopoverProps> = ({ open, onClos
         >
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <Keyboard
-              className="h-3.5 w-3.5"
+              className="h-3.5 w-3.5 shrink-0"
               strokeWidth={2}
               style={{ color: 'var(--paper-accent)' }}
               aria-hidden="true"
@@ -55,7 +53,7 @@ export const ShortcutsPopover: React.FC<ShortcutsPopoverProps> = ({ open, onClos
             type="button"
             onClick={onClose}
             aria-label="关闭快捷键面板"
-            className="hover-surface flex h-5 w-5 items-center justify-center rounded-md transition-colors"
+            className="hover-surface pressable-icon flex h-5 w-5 items-center justify-center rounded-md"
             style={{ color: 'var(--paper-ink-muted)' }}
           >
             <X className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />
@@ -67,7 +65,7 @@ export const ShortcutsPopover: React.FC<ShortcutsPopoverProps> = ({ open, onClos
             <li key={item.keys} className="flex items-center justify-between gap-2">
               <span style={{ color: 'var(--paper-ink-muted)' }}>{item.desc}</span>
               <kbd
-                className="font-mono-tabular shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                className="font-mono-tabular shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
                 style={{
                   backgroundColor: 'var(--paper-bg)',
                   borderColor: 'var(--paper-border-strong)',

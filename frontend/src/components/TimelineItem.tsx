@@ -194,8 +194,8 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
 
       {/* Sticky-Note Timeline Card */}
       <article
-        className={`todo-card group mb-2.5 min-w-0 flex-1 rounded-xl border px-3 py-2.5 ${
-          isDone ? 'opacity-60' : 'opacity-100'
+        className={`todo-card group mb-2 min-w-0 flex-1 rounded-xl border py-2 pr-2.5 pl-2.5 ${
+          isDone ? 'opacity-62' : 'opacity-100'
         }`}
         style={{
           backgroundColor: isDone ? 'var(--paper-card-done)' : 'var(--paper-card)',
@@ -204,6 +204,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
             : isWaiting
               ? 'var(--paper-waiting-ring)'
               : 'var(--paper-border-strong)',
+          borderLeftWidth: '2.5px',
+          borderLeftColor: isDone
+            ? 'var(--paper-done)'
+            : isWaiting
+              ? 'var(--paper-waiting)'
+              : isInProgress
+                ? 'var(--paper-accent)'
+                : 'var(--paper-border-strong)',
           boxShadow: isDone ? 'none' : undefined,
         }}
       >
@@ -229,7 +237,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   : '点击标记完成'
             }
             aria-label={isDone ? '重新打开待办' : '标记待办完成'}
-            className="no-drag mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-all hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+            className="pressable-icon no-drag mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border disabled:cursor-not-allowed disabled:opacity-50"
             style={
               isDone
                 ? {
@@ -324,9 +332,9 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               </form>
             ) : (
               <>
-                <div className="flex flex-wrap items-start justify-between gap-1.5">
+                <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                   <h3
-                    className={`min-w-0 flex-1 break-words text-[13px] font-semibold leading-snug ${
+                    className={`type-title wrap-anywhere min-w-[140px] flex-1 text-[13px] font-semibold ${
                       isDone ? 'line-through decoration-2' : ''
                     }`}
                     style={{
@@ -340,34 +348,34 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                     {staleInfo && (
                       <span
                         title={staleInfo.tooltip}
-                        className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium leading-none"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium leading-none whitespace-nowrap"
                         style={{
                           backgroundColor: 'var(--paper-amber-soft)',
                           color: 'var(--paper-amber)',
                         }}
                       >
                         <span
-                          className="h-1.5 w-1.5 rounded-full"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
                           style={{ backgroundColor: 'var(--paper-amber)' }}
                         />
                         <span>{staleInfo.label}</span>
                       </span>
                     )}
                     <span
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none whitespace-nowrap"
                       style={{
                         backgroundColor: statusBadge.bg,
                         color: statusBadge.color,
                       }}
                     >
                       {isDone ? (
-                        <CheckCircle2 className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                        <CheckCircle2 className="h-2.5 w-2.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
                       ) : isWaiting ? (
-                        <Clock className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                        <Clock className="h-2.5 w-2.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
                       ) : isInProgress ? (
-                        <CircleDot className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                        <CircleDot className="h-2.5 w-2.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
                       ) : (
-                        <Circle className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                        <Circle className="h-2.5 w-2.5 shrink-0" strokeWidth={2.2} aria-hidden="true" />
                       )}
                       <span>{statusBadge.label}</span>
                     </span>
@@ -375,7 +383,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 </div>
                 {todo.notes && (
                   <p
-                    className={`mt-1 break-words text-[11.5px] leading-relaxed ${
+                    className={`wrap-anywhere mt-0.5 text-[11.5px] leading-relaxed ${
                       isDone ? 'line-through' : ''
                     }`}
                     style={{ color: 'var(--paper-ink-muted)' }}
@@ -388,9 +396,9 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
           </div>
         </div>
 
-        {/* Required 4 Metadata Fields Grid — Always visible, zero truncation, zero overlap */}
+        {/* Required 4 Metadata Fields Grid — Compact, wrap-anywhere (no ugly mid-word split) */}
         <div
-          className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 rounded-lg border px-2 py-1.5 text-[10.5px]"
+          className="mt-1.5 grid grid-cols-2 gap-x-2.5 gap-y-1 rounded-lg border px-2 py-1.5 text-[10.5px]"
           style={{
             backgroundColor: 'var(--paper-meta-bg)',
             borderColor: 'var(--paper-border)',
@@ -398,14 +406,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
         >
           <div className="min-w-0">
             <div
-              className="flex items-center gap-1 text-[9.5px] font-medium"
+              className="type-meta-label flex items-center gap-1 text-[9.5px] font-medium"
               style={{ color: 'var(--paper-ink-faint)' }}
             >
               <PenLine className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
               <span>写入者</span>
             </div>
             <div
-              className="font-mono-tabular mt-0.5 break-all font-medium leading-tight"
+              className="font-mono-tabular wrap-anywhere mt-0.5 font-medium leading-tight"
               style={{ color: 'var(--paper-ink)' }}
             >
               {todo.created_by}
@@ -414,7 +422,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
 
           <div className="min-w-0">
             <div
-              className="flex items-center gap-1 text-[9.5px] font-medium"
+              className="type-meta-label flex items-center gap-1 text-[9.5px] font-medium"
               style={{ color: 'var(--paper-ink-faint)' }}
             >
               <Bot className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
@@ -423,7 +431,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
             <div className="mt-0.5">
               {todo.owner_agent ? (
                 <span
-                  className="font-mono-tabular inline-block max-w-full break-all rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight"
+                  className="font-mono-tabular wrap-anywhere inline-block max-w-full rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight"
                   style={{
                     backgroundColor: isOwnedByMe
                       ? 'var(--paper-accent-soft)'
@@ -435,7 +443,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 </span>
               ) : (
                 <span
-                  className="inline-block rounded border border-dashed px-1.5 py-0.5 text-[10px] leading-tight"
+                  className="inline-block rounded border border-dashed px-1.5 py-0.5 text-[10px] leading-tight whitespace-nowrap"
                   style={{
                     borderColor: 'var(--paper-border-strong)',
                     color: 'var(--paper-ink-faint)',
@@ -449,14 +457,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
 
           <div className="min-w-0">
             <div
-              className="flex items-center gap-1 text-[9.5px] font-medium"
+              className="type-meta-label flex items-center gap-1 text-[9.5px] font-medium"
               style={{ color: 'var(--paper-ink-faint)' }}
             >
               <CalendarClock className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
               <span>创建时间</span>
             </div>
             <div
-              className="font-mono-tabular mt-0.5 break-all leading-tight"
+              className="font-mono-tabular wrap-anywhere mt-0.5 text-[10px] leading-tight"
               style={{ color: 'var(--paper-ink-muted)' }}
               title={todo.created_at}
             >
@@ -466,14 +474,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
 
           <div className="min-w-0">
             <div
-              className="flex items-center gap-1 text-[9.5px] font-medium"
+              className="type-meta-label flex items-center gap-1 text-[9.5px] font-medium"
               style={{ color: 'var(--paper-ink-faint)' }}
             >
               <CheckCheck className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
               <span>完成时间</span>
             </div>
             <div
-              className="font-mono-tabular mt-0.5 break-all leading-tight"
+              className="font-mono-tabular wrap-anywhere mt-0.5 text-[10px] leading-tight"
               style={{
                 color: todo.completed_at ? 'var(--paper-done)' : 'var(--paper-ink-faint)',
                 fontWeight: todo.completed_at ? 500 : 400,
@@ -486,14 +494,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
         </div>
 
         {/* Quiet Hover/Focus Action Strip — fixed min-height so cards never jump */}
-        <div className="mt-2 flex min-h-[26px] items-center justify-between gap-1.5">
+        <div className="mt-1.5 flex min-h-[24px] items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
             {isDone ? (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void onReopen(todo, isOwnedByOther)}
-                className="no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
+                className="hover-surface pressable no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium disabled:opacity-50"
                 style={{
                   borderColor: 'var(--paper-border-strong)',
                   color: 'var(--paper-ink-muted)',
@@ -512,7 +520,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                       setConfirmTakeover(false);
                       void onClaim(todo, true);
                     }}
-                    className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium text-white disabled:opacity-50"
+                    className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium text-white disabled:opacity-50"
                     style={{ backgroundColor: 'var(--paper-danger)' }}
                   >
                     <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
@@ -521,7 +529,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmTakeover(false)}
-                    className="no-drag rounded-md border px-1.5 py-0.5 text-[10.5px]"
+                    className="hover-surface pressable no-drag rounded-md border px-1.5 py-0.5 text-[10.5px]"
                     style={{
                       borderColor: 'var(--paper-border-strong)',
                       color: 'var(--paper-ink-muted)',
@@ -535,7 +543,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => setConfirmTakeover(true)}
-                  className="no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] transition-colors disabled:opacity-50"
+                  className="hover-surface pressable no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] disabled:opacity-50"
                   style={{
                     borderColor: 'var(--paper-border-strong)',
                     color: 'var(--paper-ink-muted)',
@@ -551,7 +559,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void onConfirmWaiting(todo)}
-                className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
+                className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-50"
                 style={{
                   backgroundColor: 'var(--paper-waiting-soft)',
                   color: 'var(--paper-waiting)',
@@ -565,7 +573,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void onClaim(todo, false)}
-                className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
+                className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-50"
                 style={{
                   backgroundColor: 'var(--paper-accent-soft)',
                   color: 'var(--paper-accent)',
@@ -579,7 +587,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void onComplete(todo, false)}
-                className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
+                className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-50"
                 style={{
                   backgroundColor: 'var(--paper-done-soft)',
                   color: 'var(--paper-done)',
@@ -591,13 +599,13 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-0.5 opacity-45 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          <div className="card-actions-reveal flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               onClick={handleCopy}
               title="复制单条待办文本"
               aria-label="复制单条待办文本"
-              className="hover-surface no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+              className="hover-surface pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md"
               style={{ color: copiedId ? 'var(--paper-done)' : 'var(--paper-ink-muted)' }}
             >
               {copiedId ? (
@@ -614,7 +622,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 onClick={() => void onToggleWaiting(todo)}
                 title={isWaiting ? '取消待确认并恢复推进' : '标记为待确认'}
                 aria-label={isWaiting ? '取消待确认' : '标记为待确认'}
-                className="hover-surface no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors disabled:opacity-40"
+                className="hover-surface pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-40"
                 style={{
                   color: isWaiting ? 'var(--paper-waiting)' : 'var(--paper-ink-muted)',
                   backgroundColor: isWaiting ? 'var(--paper-waiting-soft)' : 'transparent',
@@ -635,7 +643,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 }}
                 title="编辑待办"
                 aria-label="编辑待办"
-                className="hover-surface no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors disabled:opacity-40"
+                className="hover-surface pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-40"
                 style={{ color: 'var(--paper-ink-muted)' }}
               >
                 <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
@@ -647,7 +655,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               onClick={() => void handleToggleEvents()}
               title="查看操作审计记录"
               aria-label="查看操作审计记录"
-              className="hover-surface no-drag inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-medium transition-colors"
+              className="hover-surface pressable no-drag inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-medium"
               style={{ color: eventsOpen ? 'var(--paper-accent)' : 'var(--paper-ink-faint)' }}
             >
               <History className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
@@ -669,7 +677,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   : '删除待办（支持 4.5 秒内撤销）'
               }
               aria-label="删除待办"
-              className="hover-danger no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-35"
+              className="hover-danger pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md disabled:cursor-not-allowed disabled:opacity-35"
               style={{ color: 'var(--paper-danger)' }}
             >
               <Trash2 className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
@@ -680,9 +688,9 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
         {/* Expandable Audit Trail */}
         {eventsOpen && (
           <div
-            className="mt-2 rounded-lg border px-2 py-1.5 text-[10.5px]"
+            className="mt-1.5 rounded-lg border px-2 py-1.5 text-[10.5px]"
             style={{
-              backgroundColor: 'var(--paper-bg)',
+              backgroundColor: 'var(--paper-meta-bg)',
               borderColor: 'var(--paper-border)',
             }}
           >
@@ -698,7 +706,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                     className="flex flex-wrap items-baseline justify-between gap-1 border-b pb-1 last:border-b-0 last:pb-0"
                     style={{ borderColor: 'var(--paper-border)' }}
                   >
-                    <span className="min-w-0 break-all" style={{ color: 'var(--paper-ink)' }}>
+                    <span className="wrap-anywhere min-w-0" style={{ color: 'var(--paper-ink)' }}>
                       <strong className="font-medium">
                         {ACTION_LABELS[ev.action] || ev.action}
                       </strong>
