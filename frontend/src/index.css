@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@layer base {
+  :root,
+  [data-theme="paper"] {
+    --paper-bg: #fbf8f1;
+    --paper-card: #fffdf8;
+    --paper-card-done: #f3ede0;
+    --paper-elevated: #f5efe2;
+    --paper-border: #e6dcc5;
+    --paper-border-strong: #d4c4a1;
+    --paper-ink: #1f1b16;
+    --paper-ink-muted: #675e52;
+    --paper-ink-faint: #8c8172;
+    --paper-accent: #b45309;
+    --paper-accent-soft: rgba(217, 119, 6, 0.12);
+    --paper-accent-ring: rgba(217, 119, 6, 0.28);
+    --paper-done: #15803d;
+    --paper-done-soft: rgba(21, 128, 61, 0.12);
+    --paper-rail: #ded2b7;
+    --paper-tape: linear-gradient(
+      90deg,
+      rgba(217, 119, 6, 0.18) 0%,
+      rgba(245, 158, 11, 0.34) 50%,
+      rgba(217, 119, 6, 0.18) 100%
+    );
+    --paper-dot: rgba(154, 134, 98, 0.12);
+    --paper-shadow: 0 1px 2px rgba(31, 27, 22, 0.05), 0 4px 12px rgba(102, 76, 36, 0.04);
+    --paper-danger: #b91c1c;
+    --paper-danger-soft: rgba(185, 28, 28, 0.1);
+  }
+
+  [data-theme="obsidian"] {
+    --paper-bg: #161920;
+    --paper-card: #1d212b;
+    --paper-card-done: #171a22;
+    --paper-elevated: #242936;
+    --paper-border: #2b3140;
+    --paper-border-strong: #3d465b;
+    --paper-ink: #edeae2;
+    --paper-ink-muted: #9aa3b2;
+    --paper-ink-faint: #6c7587;
+    --paper-accent: #f59e0b;
+    --paper-accent-soft: rgba(245, 158, 11, 0.14);
+    --paper-accent-ring: rgba(245, 158, 11, 0.3);
+    --paper-done: #34d399;
+    --paper-done-soft: rgba(52, 211, 153, 0.14);
+    --paper-rail: #2e3545;
+    --paper-tape: linear-gradient(
+      90deg,
+      rgba(245, 158, 11, 0.2) 0%,
+      rgba(251, 191, 36, 0.34) 50%,
+      rgba(245, 158, 11, 0.2) 100%
+    );
+    --paper-dot: rgba(148, 163, 184, 0.08);
+    --paper-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    --paper-danger: #f87171;
+    --paper-danger-soft: rgba(248, 113, 113, 0.12);
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--paper-bg);
+    color: var(--paper-ink);
+    font-family: "IBM Plex Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+.sticky-paper-surface {
+  background-color: var(--paper-bg);
+  background-image: radial-gradient(var(--paper-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", "Cascadia Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.drag-region {
+  --wails-draggable: drag;
+  user-select: none;
+}
+
+.no-drag {
+  --wails-draggable: no-drag;
+}
+
+/* Slim custom scrollbar suited to narrow sticky notes */
+.sticky-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sticky-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sticky-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--paper-border-strong);
+  border-radius: 9999px;
+}
+
+.sticky-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--paper-ink-faint);
+}
