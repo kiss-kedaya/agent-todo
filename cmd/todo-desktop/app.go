@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,7 @@ type InitialState struct {
 	Projects           []core.ProjectSummary `json:"projects"`
 	Todos              []core.Todo           `json:"todos"`
 	Pinned             bool                  `json:"pinned"`
+	Prefs              DesktopPrefs          `json:"prefs"`
 	DBPath             string                `json:"dbPath"`
 	AgentID            string                `json:"agentId"`
 	Version            string                `json:"version"`
@@ -68,6 +70,7 @@ type App struct {
 	mu          sync.Mutex
 	ctx         context.Context
 	pinned      bool
+	prefs       DesktopPrefs
 	watchCancel context.CancelFunc
 	watchWG     sync.WaitGroup
 }
@@ -78,14 +81,34 @@ func NewApp(st *store.Store, projectPath string, agentID string) (*App, error) {
 		return nil, fmt.Errorf("store is required")
 	}
 
-	pk, pn, err := core.ResolveProjectKey(projectPath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve project key: %w", err)
+	prefs := LoadDesktopPrefs(st.DBPath())
+
+	var (
+		pk  string
+		pn  string
+		err error
+	)
+	if strings.TrimSpace(projectPath) != "" {
+		pk, pn, err = core.ResolveProjectKey(projectPath)
+		if err != nil {
+			return nil, fmt.Errorf("resolve project key: %w", err)
+		}
+	} else if prefs.LastProjectKey != "" {
+		pk = core.CanonicalizePath(prefs.LastProjectKey)
+		pn = filepath.Base(filepath.FromSlash(pk))
+	} else {
+		pk, pn, err = core.ResolveProjectKey("")
+		if err != nil {
+			return nil, fmt.Errorf("resolve project key: %w", err)
+		}
 	}
 
 	resolvedAgent := strings.TrimSpace(agentID)
 	if resolvedAgent == "" {
 		resolvedAgent = strings.TrimSpace(os.Getenv("TODO_AGENT_ID"))
+	}
+	if resolvedAgent == "" {
+		resolvedAgent = prefs.AgentID
 	}
 	if resolvedAgent == "" {
 		resolvedAgent = "desktop:user"
@@ -112,7 +135,8 @@ func NewApp(st *store.Store, projectPath string, agentID string) (*App, error) {
 			RepoURL:   repoURL,
 			IssuesURL: issuesURL,
 		},
-		pinned: true,
+		pinned: prefs.Pinned,
+		prefs:  prefs,
 	}, nil
 }
 
@@ -120,13 +144,44 @@ func NewApp(st *store.Store, projectPath string, agentID string) (*App, error) {
 func (a *App) Startup(ctx context.Context) {
 	a.mu.Lock()
 	a.ctx = ctx
-	pinned := a.pinned
+	prefs := a.prefs
 	a.mu.Unlock()
 
 	if hasWailsFrontend(ctx) {
-		runtime.WindowSetAlwaysOnTop(ctx, pinned)
+		runtime.WindowSetAlwaysOnTop(ctx, prefs.Pinned)
+		if prefs.MiniMode {
+			runtime.WindowSetMinSize(ctx, miniWindowMinWidth, miniWindowMinHeight)
+			runtime.WindowSetSize(ctx, prefs.WindowWidth, prefs.WindowHeight)
+		} else {
+			runtime.WindowSetMinSize(ctx, normalWindowMinWidth, normalWindowMinHeight)
+			if prefs.HasBounds {
+				runtime.WindowSetSize(ctx, prefs.WindowWidth, prefs.WindowHeight)
+			}
+		}
+		if prefs.HasBounds {
+			screens := getEffectiveScreens(ctx)
+			if isWindowPositionValid(prefs.WindowX, prefs.WindowY, prefs.WindowWidth, prefs.WindowHeight, screens) {
+				targetX, targetY := adjustWindowPositionForSet(prefs.WindowX, prefs.WindowY)
+				runtime.WindowSetPosition(ctx, targetX, targetY)
+			}
+		}
+		applyWindowTheme(ctx, prefs.Theme)
+		if prefs.Opacity < 0.999 {
+			_ = setWindowOpacity(windowTitle, prefs.Opacity)
+		}
 	}
 	a.startWatcher(ctx)
+}
+
+// BeforeClose persists window bounds before Wails destroys the native window handle.
+func (a *App) BeforeClose(ctx context.Context) bool {
+	a.mu.Lock()
+	if a.ctx == nil && ctx != nil {
+		a.ctx = ctx
+	}
+	a.mu.Unlock()
+	_, _ = a.SaveWindowBounds()
+	return false
 }
 
 // Shutdown stops the background SQLite data_version watcher and closes the store.
@@ -241,6 +296,7 @@ func (a *App) GetInitialState() (InitialState, error) {
 
 	a.mu.Lock()
 	pinned := a.pinned
+	prefs := a.prefs
 	a.mu.Unlock()
 
 	return InitialState{
@@ -249,6 +305,7 @@ func (a *App) GetInitialState() (InitialState, error) {
 		Projects:           projects,
 		Todos:              todos,
 		Pinned:             pinned,
+		Prefs:              prefs,
 		DBPath:             a.store.DBPath(),
 		AgentID:            a.agentID,
 		Version:            a.appInfo.Version,
@@ -313,15 +370,30 @@ func (a *App) ListTodos(projectKey string, includeDone bool, ownerFilter string)
 
 // CreateTodo creates a new Todo item in projectKey with immutable created_by.
 func (a *App) CreateTodo(projectKey string, title string, notes string, ownerAgent string, agentID string) (core.Todo, error) {
-	pk := strings.TrimSpace(projectKey)
+	return a.CreateTodoWithStatus(projectKey, title, notes, agentID, ownerAgent, "")
+}
+
+// CreateTodoWithStatus creates a new Todo item with an optional explicit initial status
+// (open, waiting, or in_progress) while preserving immutable created_by.
+func (a *App) CreateTodoWithStatus(project, title, notes, writerAgent, ownerAgent, status string) (core.Todo, error) {
+	pk := strings.TrimSpace(project)
 	if pk == "" {
 		pk = a.defaultProjectKey
 	}
-	actor := a.resolveActor(agentID)
+	var parsedStatus core.TodoStatus
+	if strings.TrimSpace(status) != "" {
+		var err error
+		parsedStatus, err = core.ParseStatus(status)
+		if err != nil {
+			return core.Todo{}, err
+		}
+	}
+	actor := a.resolveActor(writerAgent)
 	todo, err := a.store.CreateTodo(a.opContext(), store.CreateTodoInput{
 		ProjectKey: pk,
 		Title:      title,
 		Notes:      notes,
+		Status:     parsedStatus,
 		OwnerAgent: ownerAgent,
 		AgentID:    actor,
 	})
@@ -330,6 +402,21 @@ func (a *App) CreateTodo(projectKey string, title string, notes string, ownerAge
 	}
 	a.emitUpdated(todo.Version)
 	return todo, nil
+}
+
+// DeleteTodo permanently removes a Todo (and its cascaded audit events) with
+// ownership and optional optimistic version verification.
+func (a *App) DeleteTodo(id, agentID string, expectedVersion int64, force bool) error {
+	if err := a.store.DeleteTodo(a.opContext(), store.DeleteTodoInput{
+		ID:              id,
+		AgentID:         a.resolveActor(agentID),
+		ExpectedVersion: expectedVersion,
+		Force:           force,
+	}); err != nil {
+		return err
+	}
+	a.emitUpdated(time.Now().UnixNano())
+	return nil
 }
 
 // ClaimTodo assigns owner_agent to agentID if unclaimed or already owned by agentID
@@ -418,10 +505,214 @@ func (a *App) ListEvents(todoID string) ([]core.TodoEvent, error) {
 	return events, nil
 }
 
+// GetPreferences returns the currently loaded desktop preferences.
+func (a *App) GetPreferences() DesktopPrefs {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.prefs
+}
+
+// SavePreferences persists updated desktop preferences atomically to desktop-prefs.json.
+func (a *App) SavePreferences(prefs DesktopPrefs) (DesktopPrefs, error) {
+	a.mu.Lock()
+	cur := a.prefs
+	ctx := a.ctx
+	if !prefs.HasBounds && cur.HasBounds {
+		prefs.WindowX = cur.WindowX
+		prefs.WindowY = cur.WindowY
+		prefs.WindowWidth = cur.WindowWidth
+		prefs.WindowHeight = cur.WindowHeight
+		prefs.ExpandedWidth = cur.ExpandedWidth
+		prefs.ExpandedHeight = cur.ExpandedHeight
+		prefs.HasBounds = cur.HasBounds
+	}
+	saved, err := SaveDesktopPrefs(a.store.DBPath(), prefs)
+	if err != nil {
+		a.mu.Unlock()
+		return cur, err
+	}
+	a.prefs = saved
+	a.pinned = saved.Pinned
+	a.mu.Unlock()
+
+	if hasWailsFrontend(ctx) {
+		if saved.Pinned != cur.Pinned {
+			runtime.WindowSetAlwaysOnTop(ctx, saved.Pinned)
+		}
+		if saved.Theme != cur.Theme {
+			applyWindowTheme(ctx, saved.Theme)
+		}
+		if saved.Opacity != cur.Opacity {
+			_ = setWindowOpacity(windowTitle, saved.Opacity)
+		}
+	}
+	return saved, nil
+}
+
+// SaveWindowBounds snapshots the current non-minimized window position and size.
+func (a *App) SaveWindowBounds() (DesktopPrefs, error) {
+	a.mu.Lock()
+	ctx := a.ctx
+	cur := a.prefs
+	a.mu.Unlock()
+
+	if !hasWailsFrontend(ctx) || runtime.WindowIsMinimised(ctx) {
+		return cur, nil
+	}
+
+	x, y := runtime.WindowGetPosition(ctx)
+	w, h := runtime.WindowGetSize(ctx)
+	if w <= 0 || h <= 0 || x <= -10000 || y <= -10000 {
+		return cur, nil
+	}
+
+	a.mu.Lock()
+	next := a.prefs
+	next.WindowX = x
+	next.WindowY = y
+	next.WindowWidth = w
+	next.WindowHeight = h
+	next.HasBounds = true
+	if !next.MiniMode && w >= normalWindowMinWidth && h >= normalWindowMinHeight {
+		next.ExpandedWidth = w
+		next.ExpandedHeight = h
+	}
+	saved, err := SaveDesktopPrefs(a.store.DBPath(), next)
+	if err == nil {
+		a.prefs = saved
+	}
+	a.mu.Unlock()
+	return saved, err
+}
+
+// SetMiniMode toggles compact sticky-note mode, adjusting minimum window size and dimensions.
+func (a *App) SetMiniMode(mini bool) DesktopPrefs {
+	a.mu.Lock()
+	ctx := a.ctx
+	next := a.prefs
+	a.mu.Unlock()
+
+	if hasWailsFrontend(ctx) && !runtime.WindowIsMinimised(ctx) {
+		curW, curH := runtime.WindowGetSize(ctx)
+		curX, curY := runtime.WindowGetPosition(ctx)
+		if !next.MiniMode && mini && curW >= normalWindowMinWidth && curH >= normalWindowMinHeight {
+			next.ExpandedWidth = curW
+			next.ExpandedHeight = curH
+		}
+		if curX > -10000 && curY > -10000 {
+			next.WindowX = curX
+			next.WindowY = curY
+			next.HasBounds = true
+		}
+	}
+
+	next.MiniMode = mini
+	if mini {
+		targetW := next.ExpandedWidth
+		if targetW <= 0 || targetW > defaultExpandedWidth {
+			targetW = miniWindowDefaultWidth
+		}
+		if targetW < miniWindowMinWidth {
+			targetW = miniWindowMinWidth
+		}
+		next.WindowWidth = targetW
+		next.WindowHeight = miniWindowDefaultHeight
+	} else {
+		if next.ExpandedWidth < normalWindowMinWidth {
+			next.ExpandedWidth = defaultExpandedWidth
+		}
+		if next.ExpandedHeight < normalWindowMinHeight {
+			next.ExpandedHeight = defaultExpandedHeight
+		}
+		next.WindowWidth = next.ExpandedWidth
+		next.WindowHeight = next.ExpandedHeight
+	}
+
+	a.mu.Lock()
+	saved, err := SaveDesktopPrefs(a.store.DBPath(), next)
+	if err == nil {
+		a.prefs = saved
+	} else {
+		saved = NormalizeDesktopPrefs(next)
+		a.prefs = saved
+	}
+	a.mu.Unlock()
+
+	if hasWailsFrontend(ctx) {
+		if mini {
+			runtime.WindowSetMinSize(ctx, miniWindowMinWidth, miniWindowMinHeight)
+			runtime.WindowSetSize(ctx, saved.WindowWidth, saved.WindowHeight)
+		} else {
+			runtime.WindowSetSize(ctx, saved.WindowWidth, saved.WindowHeight)
+			runtime.WindowSetMinSize(ctx, normalWindowMinWidth, normalWindowMinHeight)
+		}
+	}
+	return saved
+}
+
+// SetWindowOpacity clamps opacity to [0.65, 1.0], persists it, and applies native window alpha on Windows.
+func (a *App) SetWindowOpacity(opacity float64) DesktopPrefs {
+	a.mu.Lock()
+	ctx := a.ctx
+	next := a.prefs
+	next.Opacity = ClampOpacity(opacity)
+	saved, err := SaveDesktopPrefs(a.store.DBPath(), next)
+	if err == nil {
+		a.prefs = saved
+	} else {
+		saved = NormalizeDesktopPrefs(next)
+		a.prefs = saved
+	}
+	a.mu.Unlock()
+
+	if hasWailsFrontend(ctx) {
+		_ = setWindowOpacity(windowTitle, saved.Opacity)
+	}
+	return saved
+}
+
+// SetTheme updates and persists the desktop sticky-note theme ("paper" or "obsidian").
+func (a *App) SetTheme(theme string) DesktopPrefs {
+	a.mu.Lock()
+	ctx := a.ctx
+	next := a.prefs
+	next.Theme = NormalizeTheme(theme)
+	saved, err := SaveDesktopPrefs(a.store.DBPath(), next)
+	if err == nil {
+		a.prefs = saved
+	} else {
+		saved = NormalizeDesktopPrefs(next)
+		a.prefs = saved
+	}
+	a.mu.Unlock()
+
+	if hasWailsFrontend(ctx) {
+		applyWindowTheme(ctx, saved.Theme)
+	}
+	return saved
+}
+
+func applyWindowTheme(ctx context.Context, theme string) {
+	if NormalizeTheme(theme) == "obsidian" {
+		runtime.WindowSetDarkTheme(ctx)
+		runtime.WindowSetBackgroundColour(ctx, 22, 25, 32, 255)
+		return
+	}
+	runtime.WindowSetLightTheme(ctx)
+	runtime.WindowSetBackgroundColour(ctx, 251, 248, 241, 255)
+}
+
 // SetAlwaysOnTop toggles the sticky-note window always-on-top pin state.
 func (a *App) SetAlwaysOnTop(pinned bool) bool {
 	a.mu.Lock()
 	a.pinned = pinned
+	next := a.prefs
+	next.Pinned = pinned
+	if saved, err := SaveDesktopPrefs(a.store.DBPath(), next); err == nil {
+		a.prefs = saved
+	} else {
+		a.prefs = next
+	}
 	ctx := a.ctx
 	a.mu.Unlock()
 
@@ -444,6 +735,8 @@ func (a *App) WindowMinimize() {
 
 // WindowClose gracefully closes the desktop sticky-note window.
 func (a *App) WindowClose() {
+	_, _ = a.SaveWindowBounds()
+
 	a.mu.Lock()
 	ctx := a.ctx
 	a.mu.Unlock()

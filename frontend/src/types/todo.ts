@@ -1,4 +1,4 @@
-export type TodoStatus = 'open' | 'in_progress' | 'done';
+export type TodoStatus = 'open' | 'waiting' | 'in_progress' | 'done';
 
 export interface Todo {
   id: string;
@@ -34,6 +34,7 @@ export interface ProjectSummary {
   project_name: string;
   total_count: number;
   open_count: number;
+  waiting_count: number;
   in_progress_count: number;
   done_count: number;
   last_updated_at: string;
@@ -45,12 +46,29 @@ export interface AppInfo {
   issuesUrl: string;
 }
 
+export interface DesktopPrefs {
+  theme: ThemeMode | string;
+  pinned: boolean;
+  miniMode: boolean;
+  opacity: number;
+  windowX: number;
+  windowY: number;
+  windowWidth: number;
+  windowHeight: number;
+  expandedWidth: number;
+  expandedHeight: number;
+  agentId: string;
+  lastProjectKey: string;
+  hasBounds: boolean;
+}
+
 export interface InitialState {
   defaultProjectKey: string;
   defaultProjectName: string;
   projects: ProjectSummary[];
   todos: Todo[];
   pinned: boolean;
+  prefs: DesktopPrefs;
   dbPath: string;
   agentId: string;
   version: string;
@@ -70,4 +88,6 @@ export interface UpdateTodoRequest {
 }
 
 export type ThemeMode = 'paper' | 'obsidian';
-export type FilterMode = 'all' | 'active' | 'done';
+export type FilterMode = 'all' | 'active' | 'waiting' | 'done';
+export type AgentFilterMode = 'all' | 'mine' | 'unclaimed' | (string & {});
+export type DayGroupKey = 'today' | 'yesterday' | 'earlier';

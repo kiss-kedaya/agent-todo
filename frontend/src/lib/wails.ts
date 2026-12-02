@@ -1,7 +1,9 @@
 import type {
   AppInfo,
+  DesktopPrefs,
   InitialState,
   ProjectSummary,
+  ThemeMode,
   Todo,
   TodoEvent,
   UpdateTodoRequest,
@@ -20,6 +22,20 @@ interface WailsAppBindings {
     ownerAgent: string,
     agentID: string,
   ): Promise<Todo>;
+  CreateTodoWithStatus(
+    project: string,
+    title: string,
+    notes: string,
+    writerAgent: string,
+    ownerAgent: string,
+    status: string,
+  ): Promise<Todo>;
+  DeleteTodo(
+    id: string,
+    agentID: string,
+    expectedVersion: number,
+    force: boolean,
+  ): Promise<void>;
   ClaimTodo(
     id: string,
     agentID: string,
@@ -40,6 +56,12 @@ interface WailsAppBindings {
     force: boolean,
   ): Promise<Todo>;
   ListEvents(todoID: string): Promise<TodoEvent[]>;
+  GetPreferences(): Promise<DesktopPrefs>;
+  SavePreferences(prefs: DesktopPrefs): Promise<DesktopPrefs>;
+  SaveWindowBounds(): Promise<DesktopPrefs>;
+  SetMiniMode(mini: boolean): Promise<DesktopPrefs>;
+  SetWindowOpacity(opacity: number): Promise<DesktopPrefs>;
+  SetTheme(theme: string): Promise<DesktopPrefs>;
   SetAlwaysOnTop(pinned: boolean): Promise<boolean>;
   WindowMinimize(): Promise<void>;
   WindowClose(): Promise<void>;
@@ -101,6 +123,33 @@ export const desktopAPI = {
     return getAppBridge().CreateTodo(projectKey, title, notes, ownerAgent, agentID);
   },
 
+  createTodoWithStatus(
+    project: string,
+    title: string,
+    notes: string,
+    writerAgent: string,
+    ownerAgent: string,
+    status: string,
+  ): Promise<Todo> {
+    return getAppBridge().CreateTodoWithStatus(
+      project,
+      title,
+      notes,
+      writerAgent,
+      ownerAgent,
+      status,
+    );
+  },
+
+  deleteTodo(
+    id: string,
+    agentID: string,
+    expectedVersion: number,
+    force: boolean,
+  ): Promise<void> {
+    return getAppBridge().DeleteTodo(id, agentID, expectedVersion, force);
+  },
+
   claimTodo(id: string, agentID: string, expectedVersion: number, force: boolean): Promise<Todo> {
     return getAppBridge().ClaimTodo(id, agentID, expectedVersion, force);
   },
@@ -119,6 +168,30 @@ export const desktopAPI = {
 
   listEvents(todoID: string): Promise<TodoEvent[]> {
     return getAppBridge().ListEvents(todoID);
+  },
+
+  getPreferences(): Promise<DesktopPrefs> {
+    return getAppBridge().GetPreferences();
+  },
+
+  savePreferences(prefs: DesktopPrefs): Promise<DesktopPrefs> {
+    return getAppBridge().SavePreferences(prefs);
+  },
+
+  saveWindowBounds(): Promise<DesktopPrefs> {
+    return getAppBridge().SaveWindowBounds();
+  },
+
+  setMiniMode(mini: boolean): Promise<DesktopPrefs> {
+    return getAppBridge().SetMiniMode(mini);
+  },
+
+  setWindowOpacity(opacity: number): Promise<DesktopPrefs> {
+    return getAppBridge().SetWindowOpacity(opacity);
+  },
+
+  setTheme(theme: ThemeMode): Promise<DesktopPrefs> {
+    return getAppBridge().SetTheme(theme);
   },
 
   setAlwaysOnTop(pinned: boolean): Promise<boolean> {

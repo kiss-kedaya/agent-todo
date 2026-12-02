@@ -9,15 +9,18 @@ import {
   ChevronUp,
   Circle,
   CircleDot,
+  Clock,
   Copy,
   Hand,
   History,
   PenLine,
   Pencil,
+  Play,
   RotateCcw,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
-import { formatTimestamp } from '../lib/format';
+import { formatTimestamp, getStaleInfo } from '../lib/format';
 import type { Todo, TodoEvent } from '../types/todo';
 
 interface TimelineItemProps {
@@ -27,9 +30,13 @@ interface TimelineItemProps {
   currentAgentId: string;
   busy: boolean;
   onClaim: (todo: Todo, force: boolean) => Promise<void>;
+  onConfirmWaiting: (todo: Todo) => Promise<void>;
+  onToggleWaiting: (todo: Todo) => Promise<void>;
   onComplete: (todo: Todo, force: boolean) => Promise<void>;
   onReopen: (todo: Todo, force: boolean) => Promise<void>;
   onUpdate: (todo: Todo, title: string, notes: string) => Promise<void>;
+  onDelete: (todo: Todo) => void;
+  onCopyItem: (todo: Todo) => void;
   onLoadEvents: (todoId: string) => Promise<TodoEvent[]>;
 }
 
@@ -39,6 +46,7 @@ const ACTION_LABELS: Record<string, string> = {
   update: '更新',
   complete: '完成',
   reopen: '重开',
+  delete: '删除',
 };
 
 export const TimelineItem: React.FC<TimelineItemProps> = ({
@@ -48,9 +56,13 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
   currentAgentId,
   busy,
   onClaim,
+  onConfirmWaiting,
+  onToggleWaiting,
   onComplete,
   onReopen,
   onUpdate,
+  onDelete,
+  onCopyItem,
   onLoadEvents,
 }) => {
   const [editing, setEditing] = useState(false);
@@ -63,10 +75,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
   const [copiedId, setCopiedId] = useState(false);
 
   const isDone = todo.status === 'done';
+  const isWaiting = todo.status === 'waiting';
   const isInProgress = todo.status === 'in_progress';
   const isUnclaimed = !todo.owner_agent;
   const isOwnedByMe = Boolean(todo.owner_agent && todo.owner_agent === currentAgentId);
   const isOwnedByOther = Boolean(todo.owner_agent && todo.owner_agent !== currentAgentId);
+  const canModify = isUnclaimed || isOwnedByMe;
+
+  const staleInfo = getStaleInfo(todo);
 
   const handleToggleEvents = async () => {
     if (eventsOpen) {
@@ -91,21 +107,19 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
     setEditing(false);
   };
 
-  const handleCopyId = async () => {
-    try {
-      await navigator.clipboard.writeText(todo.id);
-      setCopiedId(true);
-      window.setTimeout(() => setCopiedId(false), 1200);
-    } catch {
-      // ignore clipboard permission issues
-    }
+  const handleCopy = () => {
+    onCopyItem(todo);
+    setCopiedId(true);
+    window.setTimeout(() => setCopiedId(false), 1200);
   };
 
   const statusBadge = isDone
     ? { label: '已完成', bg: 'var(--paper-done-soft)', color: 'var(--paper-done)' }
-    : isInProgress
-      ? { label: '进行中', bg: 'var(--paper-accent-soft)', color: 'var(--paper-accent)' }
-      : { label: '待处理', bg: 'var(--paper-elevated)', color: 'var(--paper-ink-muted)' };
+    : isWaiting
+      ? { label: '待确认', bg: 'var(--paper-waiting-soft)', color: 'var(--paper-waiting)' }
+      : isInProgress
+        ? { label: '进行中', bg: 'var(--paper-accent-soft)', color: 'var(--paper-accent)' }
+        : { label: '待办', bg: 'var(--paper-elevated)', color: 'var(--paper-ink-muted)' };
 
   return (
     <div
@@ -131,25 +145,33 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   borderColor: 'var(--paper-done)',
                   color: '#ffffff',
                 }
-              : isInProgress
+              : isWaiting
                 ? {
-                    backgroundColor: 'var(--paper-card)',
-                    borderColor: 'var(--paper-accent)',
+                    backgroundColor: 'var(--paper-waiting-soft)',
+                    borderColor: 'var(--paper-waiting)',
+                    color: 'var(--paper-waiting)',
                   }
-                : {
-                    backgroundColor: 'var(--paper-card)',
-                    borderColor: 'var(--paper-border-strong)',
-                  }
+                : isInProgress
+                  ? {
+                      backgroundColor: 'var(--paper-card)',
+                      borderColor: 'var(--paper-accent)',
+                    }
+                  : {
+                      backgroundColor: 'var(--paper-card)',
+                      borderColor: 'var(--paper-border-strong)',
+                    }
           }
           title={statusBadge.label}
         >
           {isDone ? (
             <Check
-              className="h-3 w-3"
+              className="animate-check-pop h-3 w-3"
               strokeWidth={2.75}
               aria-hidden="true"
               data-testid="timeline-done-check"
             />
+          ) : isWaiting ? (
+            <Clock className="h-2.5 w-2.5" strokeWidth={2.5} aria-hidden="true" />
           ) : isInProgress ? (
             <span
               className="h-2 w-2 rounded-full"
@@ -172,16 +194,20 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
 
       {/* Sticky-Note Timeline Card */}
       <article
-        className={`mb-2.5 min-w-0 flex-1 rounded-xl border px-3 py-2.5 transition-all ${
+        className={`todo-card group mb-2.5 min-w-0 flex-1 rounded-xl border px-3 py-2.5 ${
           isDone ? 'opacity-60' : 'opacity-100'
         }`}
         style={{
           backgroundColor: isDone ? 'var(--paper-card-done)' : 'var(--paper-card)',
-          borderColor: isDone ? 'var(--paper-border)' : 'var(--paper-border-strong)',
-          boxShadow: isDone ? 'none' : 'var(--paper-shadow)',
+          borderColor: isDone
+            ? 'var(--paper-border)'
+            : isWaiting
+              ? 'var(--paper-waiting-ring)'
+              : 'var(--paper-border-strong)',
+          boxShadow: isDone ? 'none' : undefined,
         }}
       >
-        {/* Top Row: Clickable Checkbox + Title + Status Pill */}
+        {/* Top Row: Clickable Checkbox + Title + Status & Stale Pills */}
         <div className="flex items-start gap-2">
           <button
             type="button"
@@ -203,7 +229,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   : '点击标记完成'
             }
             aria-label={isDone ? '重新打开待办' : '标记待办完成'}
-            className="no-drag mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            className="no-drag mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-all hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
             style={
               isDone
                 ? {
@@ -213,11 +239,17 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   }
                 : {
                     backgroundColor: 'transparent',
-                    borderColor: isInProgress ? 'var(--paper-accent)' : 'var(--paper-border-strong)',
+                    borderColor: isWaiting
+                      ? 'var(--paper-waiting)'
+                      : isInProgress
+                        ? 'var(--paper-accent)'
+                        : 'var(--paper-border-strong)',
                   }
             }
           >
-            {isDone && <Check className="h-3 w-3" strokeWidth={2.75} aria-hidden="true" />}
+            {isDone && (
+              <Check className="animate-check-pop h-3 w-3" strokeWidth={2.75} aria-hidden="true" />
+            )}
           </button>
 
           <div className="min-w-0 flex-1">
@@ -227,6 +259,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   type="text"
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setEditTitle(todo.title);
+                      setEditNotes(todo.notes);
+                      setEditing(false);
+                    }
+                  }}
                   className="w-full rounded-md border px-2 py-1 text-xs font-medium outline-none"
                   style={{
                     backgroundColor: 'var(--paper-bg)',
@@ -240,6 +280,14 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   rows={2}
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setEditTitle(todo.title);
+                      setEditNotes(todo.notes);
+                      setEditing(false);
+                    }
+                  }}
                   className="w-full resize-none rounded-md border px-2 py-1 text-[11px] outline-none"
                   style={{
                     backgroundColor: 'var(--paper-bg)',
@@ -288,22 +336,42 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   >
                     {todo.title}
                   </h3>
-                  <span
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none"
-                    style={{
-                      backgroundColor: statusBadge.bg,
-                      color: statusBadge.color,
-                    }}
-                  >
-                    {isDone ? (
-                      <CheckCircle2 className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
-                    ) : isInProgress ? (
-                      <CircleDot className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
-                    ) : (
-                      <Circle className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                  <div className="flex shrink-0 flex-wrap items-center gap-1">
+                    {staleInfo && (
+                      <span
+                        title={staleInfo.tooltip}
+                        className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium leading-none"
+                        style={{
+                          backgroundColor: 'var(--paper-amber-soft)',
+                          color: 'var(--paper-amber)',
+                        }}
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: 'var(--paper-amber)' }}
+                        />
+                        <span>{staleInfo.label}</span>
+                      </span>
                     )}
-                    <span>{statusBadge.label}</span>
-                  </span>
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                      style={{
+                        backgroundColor: statusBadge.bg,
+                        color: statusBadge.color,
+                      }}
+                    >
+                      {isDone ? (
+                        <CheckCircle2 className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                      ) : isWaiting ? (
+                        <Clock className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                      ) : isInProgress ? (
+                        <CircleDot className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                      ) : (
+                        <Circle className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                      )}
+                      <span>{statusBadge.label}</span>
+                    </span>
+                  </div>
                 </div>
                 {todo.notes && (
                   <p
@@ -320,7 +388,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
           </div>
         </div>
 
-        {/* Required 4 Metadata Fields Grid — Zero truncation, zero overlap, clean wrapping */}
+        {/* Required 4 Metadata Fields Grid — Always visible, zero truncation, zero overlap */}
         <div
           className="mt-2 grid grid-cols-2 gap-x-2.5 gap-y-1.5 rounded-lg border px-2 py-1.5 text-[10.5px]"
           style={{
@@ -417,10 +485,82 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
           </div>
         </div>
 
-        {/* Card Action Bar */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+        {/* Quiet Hover/Focus Action Strip — fixed min-height so cards never jump */}
+        <div className="mt-2 flex min-h-[26px] items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
-            {!isDone && isUnclaimed && (
+            {isDone ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onReopen(todo, isOwnedByOther)}
+                className="no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
+                style={{
+                  borderColor: 'var(--paper-border-strong)',
+                  color: 'var(--paper-ink-muted)',
+                }}
+              >
+                <RotateCcw className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                <span>重开</span>
+              </button>
+            ) : isOwnedByOther ? (
+              confirmTakeover ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirmTakeover(false);
+                      void onClaim(todo, true);
+                    }}
+                    className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium text-white disabled:opacity-50"
+                    style={{ backgroundColor: 'var(--paper-danger)' }}
+                  >
+                    <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span>确认接管</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmTakeover(false)}
+                    className="no-drag rounded-md border px-1.5 py-0.5 text-[10.5px]"
+                    style={{
+                      borderColor: 'var(--paper-border-strong)',
+                      color: 'var(--paper-ink-muted)',
+                    }}
+                  >
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmTakeover(true)}
+                  className="no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] transition-colors disabled:opacity-50"
+                  style={{
+                    borderColor: 'var(--paper-border-strong)',
+                    color: 'var(--paper-ink-muted)',
+                  }}
+                  title="由其他 Agent 认领，点击可申请接管"
+                >
+                  <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+                  <span>接管</span>
+                </button>
+              )
+            ) : isWaiting ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onConfirmWaiting(todo)}
+                className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
+                style={{
+                  backgroundColor: 'var(--paper-waiting-soft)',
+                  color: 'var(--paper-waiting)',
+                }}
+              >
+                <Play className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+                <span>确认推进</span>
+              </button>
+            ) : isUnclaimed ? (
               <button
                 type="button"
                 disabled={busy}
@@ -434,9 +574,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 <Hand className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                 <span>认领</span>
               </button>
-            )}
-
-            {!isDone && (isUnclaimed || isOwnedByMe) && (
+            ) : (
               <button
                 type="button"
                 disabled={busy}
@@ -451,89 +589,42 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 <span>完成</span>
               </button>
             )}
+          </div>
 
-            {!isDone && isOwnedByOther && (
-              <>
-                {confirmTakeover ? (
-                  <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setConfirmTakeover(false);
-                        void onClaim(todo, true);
-                      }}
-                      className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium text-white disabled:opacity-50"
-                      style={{ backgroundColor: 'var(--paper-danger)' }}
-                    >
-                      <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                      <span>确认接管</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmTakeover(false)}
-                      className="no-drag rounded-md border px-1.5 py-0.5 text-[10.5px]"
-                      style={{
-                        borderColor: 'var(--paper-border-strong)',
-                        color: 'var(--paper-ink-muted)',
-                      }}
-                    >
-                      取消
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setConfirmTakeover(true)}
-                    className="no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] transition-colors disabled:opacity-50"
-                    style={{
-                      borderColor: 'var(--paper-border-strong)',
-                      color: 'var(--paper-ink-muted)',
-                    }}
-                    title="由其他 Agent 认领，点击可申请接管"
-                  >
-                    <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={1.9} aria-hidden="true" />
-                    <span>接管</span>
-                  </button>
-                )}
-              </>
-            )}
+          <div className="flex shrink-0 items-center gap-0.5 opacity-45 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="复制单条待办文本"
+              aria-label="复制单条待办文本"
+              className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              style={{ color: copiedId ? 'var(--paper-done)' : 'var(--paper-ink-muted)' }}
+            >
+              {copiedId ? (
+                <Check className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
 
-            {isDone && (
+            {!isDone && canModify && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void onReopen(todo, isOwnedByOther)}
-                className="no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 disabled:opacity-50"
+                onClick={() => void onToggleWaiting(todo)}
+                title={isWaiting ? '取消待确认并恢复推进' : '标记为待确认'}
+                aria-label={isWaiting ? '取消待确认' : '标记为待确认'}
+                className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:opacity-40"
                 style={{
-                  borderColor: 'var(--paper-border-strong)',
-                  color: 'var(--paper-ink-muted)',
+                  color: isWaiting ? 'var(--paper-waiting)' : 'var(--paper-ink-muted)',
+                  backgroundColor: isWaiting ? 'var(--paper-waiting-soft)' : 'transparent',
                 }}
               >
-                <RotateCcw className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>重开</span>
+                <Clock className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
               </button>
             )}
-          </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handleCopyId()}
-              title={`复制任务 ID: ${todo.id}`}
-              className="no-drag inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] transition-colors hover:underline"
-              style={{ color: 'var(--paper-ink-faint)' }}
-            >
-              {copiedId ? (
-                <Check className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
-              ) : (
-                <Copy className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
-              )}
-              <span>{copiedId ? '已复制' : 'ID'}</span>
-            </button>
-
-            {!isDone && (isUnclaimed || isOwnedByMe) && !editing && (
+            {!isDone && canModify && !editing && (
               <button
                 type="button"
                 disabled={busy}
@@ -542,26 +633,46 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   setEditNotes(todo.notes);
                   setEditing(true);
                 }}
-                className="no-drag inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10.5px] transition-colors hover:underline"
+                title="编辑待办"
+                aria-label="编辑待办"
+                className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:opacity-40"
                 style={{ color: 'var(--paper-ink-muted)' }}
               >
-                <Pencil className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
-                <span>编辑</span>
+                <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
               </button>
             )}
+
             <button
               type="button"
               onClick={() => void handleToggleEvents()}
-              className="no-drag inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10.5px] transition-colors hover:underline"
-              style={{ color: 'var(--paper-ink-faint)' }}
+              title="查看操作审计记录"
+              aria-label="查看操作审计记录"
+              className="no-drag inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-medium transition-colors hover:bg-black/5"
+              style={{ color: eventsOpen ? 'var(--paper-accent)' : 'var(--paper-ink-faint)' }}
             >
-              <History className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
-              <span>{eventsOpen ? '收起' : `v${todo.version}`}</span>
+              <History className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              <span className="font-mono-tabular">v{todo.version}</span>
               {eventsOpen ? (
                 <ChevronUp className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
               ) : (
                 <ChevronDown className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
               )}
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || isOwnedByOther}
+              onClick={() => onDelete(todo)}
+              title={
+                isOwnedByOther
+                  ? `由 ${todo.owner_agent} 认领，请先接管后再删除`
+                  : '删除待办（支持 4.5 秒内撤销）'
+              }
+              aria-label="删除待办"
+              className="no-drag inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-35"
+              style={{ color: 'var(--paper-danger)' }}
+            >
+              <Trash2 className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
         </div>

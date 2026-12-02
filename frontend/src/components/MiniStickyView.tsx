@@ -1,0 +1,159 @@
+import React from 'react';
+import { Bot, Clock, Maximize2 } from 'lucide-react';
+import type { Todo } from '../types/todo';
+import { QuickCreateBar } from './QuickCreateBar';
+
+interface MiniStickyViewProps {
+  todos: Todo[];
+  knownAgents: string[];
+  currentAgentId: string;
+  busy: boolean;
+  quickInputRef: React.RefObject<HTMLInputElement | null>;
+  onCreate: (title: string, notes: string, ownerAgent: string, status: string) => Promise<boolean>;
+  onComplete: (todo: Todo) => Promise<void>;
+  onExpand: () => void;
+}
+
+export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
+  todos,
+  knownAgents,
+  currentAgentId,
+  busy,
+  quickInputRef,
+  onCreate,
+  onComplete,
+  onExpand,
+}) => {
+  const incomplete = todos.filter((t) => t.status !== 'done');
+  const sorted = [...incomplete].sort((a, b) => {
+    const rank = (s: Todo['status']) => (s === 'waiting' ? 0 : s === 'in_progress' ? 1 : 2);
+    const diff = rank(a.status) - rank(b.status);
+    if (diff !== 0) return diff;
+    return a.created_at.localeCompare(b.created_at);
+  });
+  const topThree = sorted.slice(0, 3);
+  const remaining = Math.max(0, sorted.length - topThree.length);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 py-2 sticky-scroll">
+      <QuickCreateBar
+        inputRef={quickInputRef}
+        knownAgents={knownAgents}
+        busy={busy}
+        compact
+        onCreate={onCreate}
+      />
+
+      {topThree.length === 0 ? (
+        <div
+          className="flex flex-1 items-center justify-between gap-2 rounded-lg border border-dashed px-2.5 py-1.5 text-[11px]"
+          style={{
+            borderColor: 'var(--paper-border-strong)',
+            backgroundColor: 'var(--paper-card)',
+            color: 'var(--paper-ink-muted)',
+          }}
+        >
+          <span>当前无未完成待办</span>
+          <button
+            type="button"
+            onClick={onExpand}
+            className="no-drag inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium"
+            style={{
+              backgroundColor: 'var(--paper-accent-soft)',
+              color: 'var(--paper-accent)',
+            }}
+          >
+            <Maximize2 className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+            <span>展开</span>
+          </button>
+        </div>
+      ) : (
+        <ul className="space-y-1">
+          {topThree.map((todo) => {
+            const isOwnedByOther = Boolean(todo.owner_agent && todo.owner_agent !== currentAgentId);
+            const isWaiting = todo.status === 'waiting';
+            const isInProgress = todo.status === 'in_progress';
+            return (
+              <li
+                key={todo.id}
+                className="flex items-center gap-2 rounded-lg border px-2 py-1 text-[11.5px]"
+                style={{
+                  backgroundColor: 'var(--paper-card)',
+                  borderColor: isWaiting
+                    ? 'var(--paper-waiting-ring)'
+                    : 'var(--paper-border-strong)',
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={busy || isOwnedByOther}
+                  onClick={() => void onComplete(todo)}
+                  title={
+                    isOwnedByOther
+                      ? `由 ${todo.owner_agent} 认领，不可直接完成`
+                      : '点击标记完成'
+                  }
+                  aria-label={`完成 ${todo.title}`}
+                  className="no-drag flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-45"
+                  style={{
+                    borderColor: isWaiting
+                      ? 'var(--paper-waiting)'
+                      : isInProgress
+                        ? 'var(--paper-accent)'
+                        : 'var(--paper-border-strong)',
+                  }}
+                />
+                <span
+                  className="min-w-0 flex-1 truncate font-medium"
+                  style={{ color: 'var(--paper-ink)' }}
+                  title={todo.title}
+                >
+                  {todo.title}
+                </span>
+                {isWaiting && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium"
+                    style={{
+                      backgroundColor: 'var(--paper-waiting-soft)',
+                      color: 'var(--paper-waiting)',
+                    }}
+                  >
+                    <Clock className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+                    <span>待确认</span>
+                  </span>
+                )}
+                {todo.owner_agent && (
+                  <span
+                    className="font-mono-tabular inline-flex max-w-[90px] shrink-0 items-center gap-0.5 truncate rounded px-1 py-0.5 text-[9.5px]"
+                    style={{
+                      backgroundColor: 'var(--paper-elevated)',
+                      color: 'var(--paper-ink-muted)',
+                    }}
+                    title={todo.owner_agent}
+                  >
+                    <Bot className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                    <span className="truncate">{todo.owner_agent}</span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {remaining > 0 && (
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onExpand}
+            className="no-drag inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium hover:underline"
+            style={{ color: 'var(--paper-accent)' }}
+          >
+            <Maximize2 className="h-2.5 w-2.5" strokeWidth={2.2} aria-hidden="true" />
+            <span>还有 {remaining} 条待办，展开查看</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

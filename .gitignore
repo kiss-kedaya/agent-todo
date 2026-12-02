@@ -13,11 +13,12 @@ frontend/node_modules/
 frontend/dist/
 frontend/src/wailsjs/
 
-# Local SQLite databases, locks, logs & backups
+# Local SQLite databases, locks, logs, preferences & backups
 *.db
 *.db-wal
 *.db-shm
 *.db.lock
+desktop-prefs.json
 *.log
 *.bak*
 

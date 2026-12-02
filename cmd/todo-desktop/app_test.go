@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"testing"
 	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/kedaya/todo/internal/core"
 	"github.com/kedaya/todo/internal/store"
@@ -176,5 +181,285 @@ func TestAppLifecycleCreateClaimConflictCompleteReopenEvents(t *testing.T) {
 	}
 	if len(events) != 5 {
 		t.Fatalf("len(events) = %d, want 5 (create, claim, update, complete, reopen)", len(events))
+	}
+}
+
+func TestDesktopPrefsLoadSaveClampAndPersistence(t *testing.T) {
+	tmpDir := newDesktopTestTempDir(t)
+	dbPath := filepath.Join(tmpDir, "desktop-prefs.db")
+
+	// Missing file returns defaults.
+	def := LoadDesktopPrefs(dbPath)
+	if def.Theme != "paper" || !def.Pinned || def.Opacity != 1.0 || def.ExpandedWidth != 420 || def.ExpandedHeight != 660 {
+		t.Fatalf("unexpected defaults: %+v", def)
+	}
+
+	// Corrupt JSON falls back cleanly.
+	if err := os.WriteFile(PrefsPath(dbPath), []byte("{corrupt"), 0o644); err != nil {
+		t.Fatalf("write corrupt prefs: %v", err)
+	}
+	if got := LoadDesktopPrefs(dbPath); got.Theme != "paper" || got.Opacity != 1.0 {
+		t.Fatalf("corrupt fallback mismatch: %+v", got)
+	}
+
+	// Save clamps opacity and normalizes theme & bounds.
+	saved, err := SaveDesktopPrefs(dbPath, DesktopPrefs{
+		Theme:          "OBSIDIAN",
+		Pinned:         false,
+		MiniMode:       true,
+		Opacity:        0.2,
+		WindowX:        120,
+		WindowY:        80,
+		WindowWidth:    200, // below mini min 300 -> clamped to 300
+		WindowHeight:   50,  // below mini min 110 -> clamped to 110
+		ExpandedWidth:  500,
+		ExpandedHeight: 720,
+		AgentID:        "  desktop:custom  ",
+		LastProjectKey: " /work/demo ",
+		HasBounds:      true,
+	})
+	if err != nil {
+		t.Fatalf("SaveDesktopPrefs: %v", err)
+	}
+	if saved.Theme != "obsidian" || saved.Pinned || !saved.MiniMode || saved.Opacity != 0.65 {
+		t.Fatalf("unexpected saved prefs: %+v", saved)
+	}
+	if saved.WindowWidth != 300 || saved.WindowHeight != 110 || saved.AgentID != "desktop:custom" {
+		t.Fatalf("unexpected clamped bounds/agent: %+v", saved)
+	}
+
+	// Clamp upper bound and NaN.
+	if got := ClampOpacity(1.8); got != 1.0 {
+		t.Fatalf("ClampOpacity(1.8) = %v, want 1.0", got)
+	}
+	if got := ClampOpacity(math.NaN()); got != 1.0 {
+		t.Fatalf("ClampOpacity(NaN) = %v, want 1.0", got)
+	}
+
+	// Reload from disk.
+	reloaded := LoadDesktopPrefs(dbPath)
+	if reloaded != saved {
+		t.Fatalf("reloaded prefs %+v != saved %+v", reloaded, saved)
+	}
+
+	// Reload from disk with UTF-8 BOM prefix (e.g. PowerShell Set-Content -Encoding UTF8).
+	withBOM, err := os.ReadFile(PrefsPath(dbPath))
+	if err != nil {
+		t.Fatalf("read saved prefs: %v", err)
+	}
+	bomPayload := append([]byte{0xEF, 0xBB, 0xBF}, withBOM...)
+	if err := os.WriteFile(PrefsPath(dbPath), bomPayload, 0o644); err != nil {
+		t.Fatalf("write BOM prefs: %v", err)
+	}
+	reloadedBOM := LoadDesktopPrefs(dbPath)
+	if reloadedBOM != saved {
+		t.Fatalf("BOM reloaded prefs %+v != saved %+v", reloadedBOM, saved)
+	}
+}
+
+func makeTestScreen(w, h int) runtime.Screen {
+	var s runtime.Screen
+	s.Size.Width = w
+	s.Size.Height = h
+	return s
+}
+
+func TestIsWindowPositionValid(t *testing.T) {
+	single := []runtime.Screen{makeTestScreen(1920, 1080)}
+	if !isWindowPositionValid(100, 100, 420, 660, single) {
+		t.Fatal("expected (100,100) on 1920x1080 to be valid")
+	}
+	if isWindowPositionValid(2200, 100, 420, 660, single) {
+		t.Fatal("expected off-screen right x=2200 to be invalid on single screen")
+	}
+	if isWindowPositionValid(-32000, -32000, 420, 660, single) {
+		t.Fatal("expected Windows minimized -32000 sentinel to be invalid")
+	}
+	if isWindowPositionValid(100, 1060, 420, 660, single) {
+		t.Fatal("expected bottom-clipped y=1060 to be invalid")
+	}
+	if isWindowPositionValid(100, 100, 420, 660, nil) {
+		t.Fatal("expected empty screen list to be invalid")
+	}
+
+	multi := []runtime.Screen{
+		makeTestScreen(1920, 1080),
+		makeTestScreen(2560, 1440),
+	}
+	if !isWindowPositionValid(2100, 120, 420, 660, multi) {
+		t.Fatal("expected secondary monitor coordinate (2100,120) to be valid on multi-screen")
+	}
+	if isWindowPositionValid(99999, 99999, 440, 680, single) {
+		t.Fatal("expected extreme off-screen (99999,99999) to be invalid on single screen")
+	}
+	if isWindowPositionValid(99999, 99999, 440, 680, multi) {
+		t.Fatal("expected extreme off-screen (99999,99999) to be invalid on multi-screen")
+	}
+	if !isWindowPositionValid(-100, 100, 420, 660, single) {
+		t.Fatal("expected partially-visible left window x=-100 (320px visible) to be valid")
+	}
+	if isWindowPositionValid(-380, 100, 420, 660, single) {
+		t.Fatal("expected mostly off-screen left window x=-380 (40px visible) to be invalid")
+	}
+
+	var physOnly runtime.Screen
+	physOnly.PhysicalSize.Width = 2560
+	physOnly.PhysicalSize.Height = 1392
+	if !isWindowPositionValid(180, 140, 440, 680, []runtime.Screen{physOnly}) {
+		t.Fatal("expected (180,140) on 2560x1392 PhysicalSize screen to be valid")
+	}
+}
+
+func TestListMonitorRectsAndGetEffectiveScreens(t *testing.T) {
+	rects := listMonitorRects()
+	screens := getEffectiveScreens(context.Background())
+
+	if goruntime.GOOS == "windows" {
+		if len(rects) == 0 {
+			t.Fatal("expected non-empty monitor rects on Windows")
+		}
+		hasPrimary := false
+		for _, r := range rects {
+			if r.Width <= 0 || r.Height <= 0 {
+				t.Fatalf("expected positive monitor rect dimensions, got %+v", r)
+			}
+			if r.IsPrimary {
+				hasPrimary = true
+			}
+		}
+		if !hasPrimary {
+			t.Fatalf("expected at least one primary monitor in %+v", rects)
+		}
+		if len(screens) != len(rects) {
+			t.Fatalf("getEffectiveScreens count = %d, want %d", len(screens), len(rects))
+		}
+		if !isWindowPositionValid(180, 140, 440, 680, screens) {
+			t.Fatalf("expected (180,140,440,680) to be valid on effective screens %+v", screens)
+		}
+		if isWindowPositionValid(99999, 99999, 440, 680, screens) {
+			t.Fatalf("expected (99999,99999) to be invalid on effective screens %+v", screens)
+		}
+	} else {
+		if len(rects) != 0 {
+			t.Fatalf("expected empty monitor rects on %s, got %+v", goruntime.GOOS, rects)
+		}
+		if len(screens) != 0 {
+			t.Fatalf("expected nil/empty effective screens without Wails context on %s, got %+v", goruntime.GOOS, screens)
+		}
+	}
+
+	// Ensure nil context never panics.
+	_ = getEffectiveScreens(nil)
+}
+
+func TestAppWaitingStatusDeleteAndPrefsMethods(t *testing.T) {
+	app := openTestApp(t)
+	initState, err := app.GetInitialState()
+	if err != nil {
+		t.Fatalf("GetInitialState: %v", err)
+	}
+	if initState.Prefs.Theme != "paper" || initState.Prefs.Opacity != 1.0 {
+		t.Fatalf("unexpected initial prefs: %+v", initState.Prefs)
+	}
+
+	// CreateTodoWithStatus("waiting")
+	waitTodo, err := app.CreateTodoWithStatus(initState.DefaultProjectKey, "Confirm release notes", "Need signoff", "agent-w", "", "waiting")
+	if err != nil {
+		t.Fatalf("CreateTodoWithStatus(waiting): %v", err)
+	}
+	if waitTodo.Status != core.StatusWaiting || waitTodo.CreatedBy != "agent-w" {
+		t.Fatalf("unexpected waiting todo: %+v", waitTodo)
+	}
+	if _, err := app.CreateTodoWithStatus(initState.DefaultProjectKey, "Bad", "", "agent-w", "", "bogus"); err == nil {
+		t.Fatal("expected error for invalid status")
+	}
+
+	// Claim waiting todo -> in_progress owned by agent-owner
+	claimed, err := app.ClaimTodo(waitTodo.ID, "agent-owner", waitTodo.Version, false)
+	if err != nil {
+		t.Fatalf("ClaimTodo: %v", err)
+	}
+	if claimed.Status != core.StatusInProgress {
+		t.Fatalf("ClaimTodo status = %q, want in_progress", claimed.Status)
+	}
+
+	// DeleteTodo checks ownership & CAS, then deletes with owner/force
+	if err := app.DeleteTodo(waitTodo.ID, "agent-intruder", claimed.Version, false); !errors.Is(err, core.ErrOwnerConflict) {
+		t.Fatalf("DeleteTodo intruder = %v, want ErrOwnerConflict", err)
+	}
+	if err := app.DeleteTodo(waitTodo.ID, "agent-owner", claimed.Version-1, false); !errors.Is(err, core.ErrVersionConflict) {
+		t.Fatalf("DeleteTodo stale version = %v, want ErrVersionConflict", err)
+	}
+	if err := app.DeleteTodo(waitTodo.ID, "agent-owner", claimed.Version, false); err != nil {
+		t.Fatalf("DeleteTodo owner: %v", err)
+	}
+
+	remaining, err := app.ListTodos(initState.DefaultProjectKey, true, "")
+	if err != nil {
+		t.Fatalf("ListTodos after delete: %v", err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("expected 0 remaining todos after delete, got %+v", remaining)
+	}
+
+	// Prefs bound methods (headless without Wails GUI context)
+	pTheme := app.SetTheme("obsidian")
+	if pTheme.Theme != "obsidian" {
+		t.Fatalf("SetTheme = %+v", pTheme)
+	}
+	pOp := app.SetWindowOpacity(0.5)
+	if pOp.Opacity != 0.65 {
+		t.Fatalf("SetWindowOpacity(0.5) = %v, want clamped 0.65", pOp.Opacity)
+	}
+	pMini := app.SetMiniMode(true)
+	if !pMini.MiniMode || pMini.WindowHeight != miniWindowDefaultHeight {
+		t.Fatalf("SetMiniMode(true) = %+v", pMini)
+	}
+	pExp := app.SetMiniMode(false)
+	if pExp.MiniMode || pExp.WindowWidth != pExp.ExpandedWidth || pExp.WindowHeight != pExp.ExpandedHeight {
+		t.Fatalf("SetMiniMode(false) = %+v", pExp)
+	}
+	pSaved, err := app.SavePreferences(DesktopPrefs{
+		Theme:          "paper",
+		Pinned:         false,
+		Opacity:        0.9,
+		LastProjectKey: initState.DefaultProjectKey,
+	})
+	if err != nil {
+		t.Fatalf("SavePreferences: %v", err)
+	}
+	if pSaved.Theme != "paper" || pSaved.Pinned || pSaved.Opacity != 0.9 || pSaved.LastProjectKey != initState.DefaultProjectKey {
+		t.Fatalf("unexpected SavePreferences result: %+v", pSaved)
+	}
+}
+
+func TestAppBeforeCloseAndShutdownHeadless(t *testing.T) {
+	tmpDir := newDesktopTestTempDir(t)
+	dbPath := filepath.Join(tmpDir, "shutdown-test.db")
+	projDir := filepath.Join(tmpDir, "proj")
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	app, err := NewApp(st, projDir, "desktop:tester")
+	if err != nil {
+		_ = st.Close()
+		t.Fatalf("NewApp: %v", err)
+	}
+
+	if prevent := app.BeforeClose(context.Background()); prevent {
+		t.Fatal("BeforeClose returned true, want false")
+	}
+
+	for i := 0; i < 5; i++ {
+		_ = app.SetWindowOpacity(0.9)
+		_ = app.SetWindowOpacity(1.0)
+	}
+
+	app.Shutdown(context.Background())
+
+	if _, err := st.ListProjects(context.Background()); err == nil {
+		t.Fatal("expected error listing projects after Shutdown closed store")
 	}
 }

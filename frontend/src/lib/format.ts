@@ -1,3 +1,5 @@
+import type { DayGroupKey, Todo, TodoStatus } from '../types/todo';
+
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
@@ -63,4 +65,152 @@ export function formatError(err: unknown): string {
   } catch {
     return String(err);
   }
+}
+
+export interface ParsedInlineAgent {
+  title: string;
+  ownerAgent: string;
+  activeAtQuery: string | null;
+  activeTokenStart: number;
+  activeTokenEnd: number;
+}
+
+const COMPLETE_AT_TOKEN_RE = /(^|\s)@([A-Za-z0-9_.:/-]+)/;
+const TRAILING_AT_QUERY_RE = /(^|\s)@([A-Za-z0-9_.:/-]*)$/;
+
+/**
+ * Parses `@agent` mention tokens inline from a quick-create title input.
+ * Only triggers on whitespace-bounded `@` so email-like strings remain intact.
+ */
+export function parseInlineAgent(raw: string): ParsedInlineAgent {
+  const trailing = TRAILING_AT_QUERY_RE.exec(raw);
+  let activeAtQuery: string | null = null;
+  let activeTokenStart = -1;
+  let activeTokenEnd = -1;
+
+  if (trailing) {
+    const leadingSpaceLen = trailing[1].length;
+    activeTokenStart = trailing.index + leadingSpaceLen;
+    activeTokenEnd = raw.length;
+    activeAtQuery = trailing[2];
+  }
+
+  const match = COMPLETE_AT_TOKEN_RE.exec(raw);
+  if (!match) {
+    return {
+      title: raw.trim(),
+      ownerAgent: '',
+      activeAtQuery,
+      activeTokenStart,
+      activeTokenEnd,
+    };
+  }
+
+  const ownerAgent = match[2];
+  const tokenStart = match.index + match[1].length;
+  const tokenEnd = match.index + match[0].length;
+  const before = raw.slice(0, tokenStart);
+  const after = raw.slice(tokenEnd);
+  const stripped = `${before} ${after}`.replace(/\s+/g, ' ').trim();
+
+  return {
+    title: stripped,
+    ownerAgent,
+    activeAtQuery,
+    activeTokenStart,
+    activeTokenEnd,
+  };
+}
+
+export function getDayGroupKey(raw: string, nowMs = Date.now()): DayGroupKey {
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    return 'earlier';
+  }
+  const now = new Date(nowMs);
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const yesterdayStart = todayStart - 24 * 60 * 60 * 1000;
+  const itemDayStart = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate(),
+  ).getTime();
+
+  if (itemDayStart >= todayStart) {
+    return 'today';
+  }
+  if (itemDayStart >= yesterdayStart) {
+    return 'yesterday';
+  }
+  return 'earlier';
+}
+
+export interface StaleInfo {
+  label: string;
+  tooltip: string;
+}
+
+function formatAgeSpan(ms: number): string {
+  const hours = Math.floor(ms / (60 * 60 * 1000));
+  if (hours < 24) {
+    return `${Math.max(2, hours)}h`;
+  }
+  const days = Math.floor(hours / 24);
+  return `${days}d`;
+}
+
+/**
+ * Computes stale indicator for `waiting` (>2h) or `open` (>24h) items,
+ * returning exact ISO timestamps for the hover tooltip.
+ */
+export function getStaleInfo(todo: Todo, nowMs = Date.now()): StaleInfo | null {
+  if (todo.status === 'waiting') {
+    const baseIso = todo.updated_at || todo.created_at;
+    const baseMs = Date.parse(baseIso);
+    if (!Number.isNaN(baseMs)) {
+      const ageMs = nowMs - baseMs;
+      if (ageMs >= 2 * 60 * 60 * 1000) {
+        return {
+          label: `久未确认 · ${formatAgeSpan(ageMs)}`,
+          tooltip: `待确认已持续 ${formatAgeSpan(ageMs)} | 更新: ${todo.updated_at} | 创建: ${todo.created_at}`,
+        };
+      }
+    }
+  } else if (todo.status === 'open') {
+    const createdMs = Date.parse(todo.created_at);
+    if (!Number.isNaN(createdMs)) {
+      const ageMs = nowMs - createdMs;
+      if (ageMs >= 24 * 60 * 60 * 1000) {
+        return {
+          label: `久未认领 · ${formatAgeSpan(ageMs)}`,
+          tooltip: `待认领已持续 ${formatAgeSpan(ageMs)} | 创建: ${todo.created_at}`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+export const STATUS_LABELS: Record<TodoStatus, string> = {
+  open: '待办',
+  waiting: '待确认',
+  in_progress: '进行中',
+  done: '已完成',
+};
+
+export function formatTodoChecklistItem(todo: Todo): string {
+  const checked = todo.status === 'done' ? 'x' : ' ';
+  const statusLabel = STATUS_LABELS[todo.status] || todo.status;
+  const owner = todo.owner_agent ? `@${todo.owner_agent}` : '待认领';
+  const notes = todo.notes ? ` — ${todo.notes.replace(/\s+/g, ' ').trim()}` : '';
+  return `- [${checked}] [${statusLabel}] ${todo.title} (${owner} · ${todo.id})${notes}`;
+}
+
+export function formatIncompleteChecklistMarkdown(
+  projectName: string,
+  incompleteTodos: Todo[],
+): string {
+  const header = `## ${projectName || 'Kedaya Todo'} 未完成待办 (${incompleteTodos.length})`;
+  const lines = incompleteTodos.map((t) => formatTodoChecklistItem(t));
+  return [header, ...lines].join('\n');
 }

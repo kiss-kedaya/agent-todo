@@ -39,34 +39,47 @@ func main() {
 		os.Exit(1)
 	}
 
+	prefs := app.GetPreferences()
+	minWidth, minHeight := normalWindowMinWidth, normalWindowMinHeight
+	if prefs.MiniMode {
+		minWidth, minHeight = miniWindowMinWidth, miniWindowMinHeight
+	}
+	bgColour := &options.RGBA{R: 251, G: 248, B: 241, A: 255}
+	winTheme := windows.Light
+	if prefs.Theme == "obsidian" {
+		bgColour = &options.RGBA{R: 22, G: 25, B: 32, A: 255}
+		winTheme = windows.Dark
+	}
+
 	assetsFS := fs.FS(frontend.DistFS)
 	if subFS, subErr := fs.Sub(frontend.DistFS, "dist"); subErr == nil {
 		assetsFS = subFS
 	}
 
 	err = wails.Run(&options.App{
-		Title:            "Kedaya Todo",
-		Width:            420,
-		Height:           660,
-		MinWidth:         360,
-		MinHeight:        460,
+		Title:            windowTitle,
+		Width:            prefs.WindowWidth,
+		Height:           prefs.WindowHeight,
+		MinWidth:         minWidth,
+		MinHeight:        minHeight,
 		Frameless:        true,
-		AlwaysOnTop:      true,
-		BackgroundColour: &options.RGBA{R: 251, G: 248, B: 241, A: 255},
+		AlwaysOnTop:      prefs.Pinned,
+		BackgroundColour: bgColour,
 		CSSDragProperty:  "--wails-draggable",
 		CSSDragValue:     "drag",
 		AssetServer: &assetserver.Options{
 			Assets: assetsFS,
 		},
-		OnStartup:  app.Startup,
-		OnShutdown: app.Shutdown,
+		OnStartup:     app.Startup,
+		OnBeforeClose: app.BeforeClose,
+		OnShutdown:    app.Shutdown,
 		Bind: []interface{}{
 			app,
 		},
 		Windows: &windows.Options{
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,
-			Theme:                windows.SystemDefault,
+			Theme:                winTheme,
 		},
 		Mac: &mac.Options{
 			TitleBar:             mac.TitleBarHiddenInset(),

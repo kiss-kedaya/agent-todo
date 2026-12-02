@@ -6,28 +6,36 @@
     --paper-bg: #fbf8f1;
     --paper-card: #fffdf8;
     --paper-card-done: #f3ede0;
-    --paper-elevated: #f5efe2;
-    --paper-border: #e6dcc5;
-    --paper-border-strong: #d4c4a1;
+    --paper-elevated: #f4ede0;
+    --paper-border: #e5dbc3;
+    --paper-border-strong: #d2c19c;
     --paper-ink: #1f1b16;
-    --paper-ink-muted: #675e52;
-    --paper-ink-faint: #8c8172;
+    --paper-ink-muted: #645b4f;
+    --paper-ink-faint: #8b8071;
     --paper-accent: #b45309;
-    --paper-accent-soft: rgba(217, 119, 6, 0.12);
-    --paper-accent-ring: rgba(217, 119, 6, 0.28);
+    --paper-accent-soft: rgba(180, 83, 9, 0.11);
+    --paper-accent-ring: rgba(180, 83, 9, 0.30);
+    --paper-waiting: #7c3aed;
+    --paper-waiting-soft: rgba(124, 58, 237, 0.10);
+    --paper-waiting-ring: rgba(124, 58, 237, 0.28);
+    --paper-amber: #d97706;
+    --paper-amber-soft: rgba(217, 119, 6, 0.14);
     --paper-done: #15803d;
     --paper-done-soft: rgba(21, 128, 61, 0.12);
-    --paper-rail: #ded2b7;
+    --paper-rail: #ddd0b3;
     --paper-tape: linear-gradient(
       90deg,
       rgba(217, 119, 6, 0.18) 0%,
-      rgba(245, 158, 11, 0.34) 50%,
+      rgba(245, 158, 11, 0.36) 50%,
       rgba(217, 119, 6, 0.18) 100%
     );
     --paper-dot: rgba(154, 134, 98, 0.12);
-    --paper-shadow: 0 1px 2px rgba(31, 27, 22, 0.05), 0 4px 12px rgba(102, 76, 36, 0.04);
+    --paper-shadow: 0 1px 2px rgba(31, 27, 22, 0.05), 0 4px 12px rgba(102, 76, 36, 0.045);
+    --paper-shadow-hover: 0 3px 10px rgba(31, 27, 22, 0.08), 0 6px 16px rgba(102, 76, 36, 0.06);
     --paper-danger: #b91c1c;
-    --paper-danger-soft: rgba(185, 28, 28, 0.1);
+    --paper-danger-soft: rgba(185, 28, 28, 0.10);
+    --paper-toast-bg: #1f1b16;
+    --paper-toast-ink: #fbf8f1;
   }
 
   [data-theme="obsidian"] {
@@ -35,14 +43,19 @@
     --paper-card: #1d212b;
     --paper-card-done: #171a22;
     --paper-elevated: #242936;
-    --paper-border: #2b3140;
+    --paper-border: #2a3040;
     --paper-border-strong: #3d465b;
     --paper-ink: #edeae2;
     --paper-ink-muted: #9aa3b2;
     --paper-ink-faint: #6c7587;
     --paper-accent: #f59e0b;
-    --paper-accent-soft: rgba(245, 158, 11, 0.14);
-    --paper-accent-ring: rgba(245, 158, 11, 0.3);
+    --paper-accent-soft: rgba(245, 158, 11, 0.15);
+    --paper-accent-ring: rgba(245, 158, 11, 0.32);
+    --paper-waiting: #a78bfa;
+    --paper-waiting-soft: rgba(167, 139, 250, 0.14);
+    --paper-waiting-ring: rgba(167, 139, 250, 0.32);
+    --paper-amber: #fbbf24;
+    --paper-amber-soft: rgba(251, 191, 36, 0.15);
     --paper-done: #34d399;
     --paper-done-soft: rgba(52, 211, 153, 0.14);
     --paper-rail: #2e3545;
@@ -54,8 +67,11 @@
     );
     --paper-dot: rgba(148, 163, 184, 0.08);
     --paper-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    --paper-shadow-hover: 0 4px 14px rgba(0, 0, 0, 0.42);
     --paper-danger: #f87171;
     --paper-danger-soft: rgba(248, 113, 113, 0.12);
+    --paper-toast-bg: #262c3a;
+    --paper-toast-ink: #edeae2;
   }
 
   *,
@@ -77,6 +93,14 @@
     font-family: "IBM Plex Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 1.5px solid var(--paper-accent);
+    outline-offset: 1px;
   }
 }
 
@@ -116,4 +140,63 @@
 
 .sticky-scroll::-webkit-scrollbar-thumb:hover {
   background-color: var(--paper-ink-faint);
+}
+
+@keyframes checkPop {
+  0% {
+    transform: scale(0.76);
+  }
+  55% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes toastSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes shrinkWidth {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-check-pop {
+  animation: checkPop 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-toast-in {
+  animation: toastSlideUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-undo-bar {
+  transform-origin: left center;
+  animation: shrinkWidth 4500ms linear forwards;
+}
+
+.todo-card {
+  box-shadow: var(--paper-shadow);
+  transition:
+    opacity 200ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 160ms ease;
+}
+
+.todo-card:hover {
+  box-shadow: var(--paper-shadow-hover);
 }

@@ -7,10 +7,26 @@ Cross-platform (macOS + Windows) minimalist desktop Todo sticky note, shared SQL
 
 ## Features
 
-- **Minimalist Desktop Sticky Note (`todo-desktop`)**: Frameless sticky-note timeline UI built with Wails v2 + React + Tailwind CSS, featuring always-on-top pinning, warm paper & obsidian themes, cohesive SVG iconography, chronological timeline nodes, completed checkmark + strikethrough + dimmed states, 4 explicit metadata fields (`created_by`, `owner_agent`, `created_at`, `completed_at`), and a one-click Feedback button opening <https://github.com/kiss-kedaya/agent-todo/issues>.
+- **Minimalist Desktop Sticky Note (`todo-desktop`)**: Frameless sticky-note timeline UI built with Wails v2 + React + Tailwind CSS, featuring:
+  - Always-on-top pinning, warm `paper` & dark `obsidian` themes, window opacity cycling (`100%` / `90%` / `78%`), **Mini Sticky Mode** compact widget, and automatic window bounds/preferences persistence (`desktop-prefs.json` beside the DB).
+  - Chronological **daily timeline grouping** (`今天` / `昨天` / `更早` collapsible), `waiting` (**待确认**) status with stale waiting/unclaimed badges, completed checkmark + strikethrough + dimmed states, and 4 explicit metadata fields (`created_by`, `owner_agent`, `created_at`, `completed_at`).
+  - **`@agent` quick-create** (`Title @agent-id` with expandable notes & initial status), 4.5s deferred-commit delete with Undo toast, one-click Markdown checklist copy, cohesive SVG iconography, and a Feedback button opening <https://github.com/kiss-kedaya/agent-todo/issues>.
 - **Multi-Agent Anti-Mixup Store**: Local per-machine SQLite WAL database (`%APPDATA%\KedayaTodo\todos.db` on Windows, `~/Library/Application Support/KedayaTodo/todos.db` on macOS, or `TODO_DB_PATH`) with OS advisory file locks, `BEGIN IMMEDIATE`, optimistic `version` CAS, immutable `created_by`, strict `owner_agent` guards, and a `todo_events` audit trail.
-- **MCP Server (`todo-mcp`)**: Stdio MCP server exposing `list_todos`, `create_todo`, `claim_todo`, `update_todo`, `complete_todo`, `reopen_todo`, and `list_projects`.
-- **Non-Blocking Pre-Response Hooks (`todo-cli hook`)**: Inspects all incomplete todos for the active project before an AI reply and injects client-specific reminders without ever blocking the turn (always exits `0`).
+- **MCP Server (`todo-mcp`)**: Stdio MCP server exposing `list_todos`, `create_todo` (supports `open`, `waiting`, `in_progress`), `claim_todo`, `update_todo`, `complete_todo`, `reopen_todo`, `delete_todo`, and `list_projects`.
+- **Non-Blocking Pre-Response Hooks (`todo-cli hook`)**: Inspects all incomplete todos for the active project (highlighting `[WAIT]` items awaiting confirmation) before an AI reply and injects client-specific reminders without ever blocking the turn (always exits `0`).
+
+### Desktop Keyboard Shortcuts
+
+| Key | Action |
+|---|---|
+| `N` | Focus `@agent` quick-create input |
+| `/` | Open and focus search filter |
+| `1` - `4` | Switch filter (`All` / `Incomplete` / `Waiting` / `Done`) |
+| `T` | Toggle `paper` / `obsidian` theme |
+| `P` | Toggle always-on-top pin |
+| `M` | Toggle Mini Sticky Mode |
+| `?` | Open / close shortcuts cheat sheet |
+| `Esc` | Close popover, clear search, or blur active input |
 
 ## Build from Source (Fresh Clone)
 
@@ -117,8 +133,10 @@ All existing JSON configs (with or without UTF-8 BOM) and Codex `config.toml` fi
 
 ```bash
 todo-cli create --project . --title "Implement feature X" --agent claude-backend
+todo-cli create --project . --title "Confirm API schema" --status waiting --agent claude-backend
 todo-cli list --project .
 todo-cli claim --id <id> --agent codex-worker
 todo-cli complete --id <id> --agent codex-worker
+todo-cli delete --id <id> --agent claude-backend
 todo-cli hook --client claude-code --project .
 ```
