@@ -44,15 +44,21 @@ func TestParseClientsAndScope(t *testing.T) {
 }
 
 func TestEmbeddedAssetsMatchRepoTemplates(t *testing.T) {
+	normalizeLF := func(b []byte) []byte {
+		return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+	}
+
 	skillPath := filepath.Join("..", "..", "skills", "project-todo", "SKILL.md")
 	diskSkill, err := os.ReadFile(skillPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", skillPath, err)
 	}
-	if !bytes.Equal(diskSkill, installer.DefaultSkillContent()) {
+	normDiskSkill := normalizeLF(diskSkill)
+	normEmbeddedSkill := normalizeLF(installer.DefaultSkillContent())
+	if !bytes.Equal(normDiskSkill, normEmbeddedSkill) {
 		t.Fatalf("embedded SKILL.md differs from %s", skillPath)
 	}
-	if !strings.HasPrefix(string(diskSkill), "---\nname: project-todo\n") {
+	if !strings.HasPrefix(string(normDiskSkill), "---\nname: project-todo\n") {
 		t.Fatalf("SKILL.md missing expected YAML frontmatter")
 	}
 
@@ -61,7 +67,7 @@ func TestEmbeddedAssetsMatchRepoTemplates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", mdcPath, err)
 	}
-	if !bytes.Equal(diskMDC, installer.DefaultCursorRuleContent()) {
+	if !bytes.Equal(normalizeLF(diskMDC), normalizeLF(installer.DefaultCursorRuleContent())) {
 		t.Fatalf("embedded project-todo.mdc differs from %s", mdcPath)
 	}
 	if !strings.Contains(string(diskMDC), "alwaysApply: true") {

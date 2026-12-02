@@ -70,5 +70,5 @@ jobs:
           else
             go build -o bin/todo-mcp ./cmd/todo-mcp
             go build -o bin/todo-cli ./cmd/todo-cli
-            CGO_ENABLED=1 go build -tags "desktop,production" -ldflags "-w -s" -o bin/todo-desktop ./cmd/todo-desktop
+            CGO_ENABLED=1 CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags "desktop,production" -ldflags "-w -s" -o bin/todo-desktop ./cmd/todo-desktop
           fi

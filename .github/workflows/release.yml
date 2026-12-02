@@ -151,7 +151,7 @@ jobs:
             CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" \
               MACOSX_DEPLOYMENT_TARGET=11.0 \
               CGO_CFLAGS="-arch ${c_arch}" \
-              CGO_LDFLAGS="-arch ${c_arch}" \
+              CGO_LDFLAGS="-arch ${c_arch} -framework UniformTypeIdentifiers" \
               go build -trimpath -tags "desktop,production" \
                 -ldflags "-w -s -X main.AppVersion=${VERSION}" \
                 -o "$stage/todo-desktop" ./cmd/todo-desktop
@@ -159,36 +159,35 @@ jobs:
             cp "$stage/todo-desktop" "$stage/Kedaya Todo.app/Contents/MacOS/todo-desktop"
             chmod +x "$stage/todo-mcp" "$stage/todo-cli" "$stage/todo-desktop" "$stage/Kedaya Todo.app/Contents/MacOS/todo-desktop"
 
-            cat > "$stage/Kedaya Todo.app/Contents/Info.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleDevelopmentRegion</key>
-            <string>en</string>
-            <key>CFBundleExecutable</key>
-            <string>todo-desktop</string>
-            <key>CFBundleIdentifier</key>
-            <string>ai.kedaya.agent-todo</string>
-            <key>CFBundleInfoDictionaryVersion</key>
-            <string>6.0</string>
-            <key>CFBundleName</key>
-            <string>Kedaya Todo</string>
-            <key>CFBundleDisplayName</key>
-            <string>Kedaya Todo</string>
-            <key>CFBundlePackageType</key>
-            <string>APPL</string>
-            <key>CFBundleShortVersionString</key>
-            <string>${VERSION}</string>
-            <key>CFBundleVersion</key>
-            <string>${VERSION}</string>
-            <key>LSMinimumSystemVersion</key>
-            <string>11.0</string>
-            <key>NSHighResolutionCapable</key>
-            <true/>
-          </dict>
-          </plist>
-          EOF
+            printf '%s\n' \
+              '<?xml version="1.0" encoding="UTF-8"?>' \
+              '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+              '<plist version="1.0">' \
+              '<dict>' \
+              '  <key>CFBundleDevelopmentRegion</key>' \
+              '  <string>en</string>' \
+              '  <key>CFBundleExecutable</key>' \
+              '  <string>todo-desktop</string>' \
+              '  <key>CFBundleIdentifier</key>' \
+              '  <string>ai.kedaya.agent-todo</string>' \
+              '  <key>CFBundleInfoDictionaryVersion</key>' \
+              '  <string>6.0</string>' \
+              '  <key>CFBundleName</key>' \
+              '  <string>Kedaya Todo</string>' \
+              '  <key>CFBundleDisplayName</key>' \
+              '  <string>Kedaya Todo</string>' \
+              '  <key>CFBundlePackageType</key>' \
+              '  <string>APPL</string>' \
+              '  <key>CFBundleShortVersionString</key>' \
+              "  <string>${VERSION}</string>" \
+              '  <key>CFBundleVersion</key>' \
+              "  <string>${VERSION}</string>" \
+              '  <key>LSMinimumSystemVersion</key>' \
+              '  <string>11.0</string>' \
+              '  <key>NSHighResolutionCapable</key>' \
+              '  <true/>' \
+              '</dict>' \
+              '</plist>' > "$stage/Kedaya Todo.app/Contents/Info.plist"
 
             if [ "$arch" = "arm64" ]; then
               "$stage/todo-cli" --help >/dev/null
@@ -238,32 +237,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat > release-notes.md <<'EOF'
-          ## Kedaya Project Todo — Cross-Platform Desktop Sticky Note + MCP / Skills / Pre-Reply Hooks
-
-          ### One-Sentence AI Install Prompt (Direct from GitHub)
-
-          Paste this into **Claude Code / Codex / Gemini CLI / Antigravity / Cursor**:
-
-          > 请从 GitHub 安装并配置 https://github.com/kiss-kedaya/agent-todo ：阅读 https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/skills/project-todo/SKILL.md 并按当前系统运行 GitHub 一键安装脚本，帮我把桌面 Todo 小便签、MCP、Skill 与回复前 Hook 配置好（不要破坏我已有的配置）。
-
-          ### One-Line Terminal Install (No Go / Node Required)
-
-          - **Windows (PowerShell)**:
-            ```powershell
-            irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.ps1 | iex
-            ```
-          - **macOS (Terminal)**:
-            ```bash
-            curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash
-            ```
-
-          ### Prebuilt Assets
-          - `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`
-          - `agent-todo-darwin-arm64.tar.gz` — macOS Apple Silicon (`Kedaya Todo.app`, `todo-desktop`, `todo-mcp`, `todo-cli`)
-          - `agent-todo-darwin-amd64.tar.gz` — macOS Intel (`Kedaya Todo.app`, `todo-desktop`, `todo-mcp`, `todo-cli`)
-          - `checksums.txt` — SHA256 checksums verified automatically by the installer scripts
-          EOF
+          printf '%s\n' \
+            '## Kedaya Project Todo — Cross-Platform Desktop Sticky Note + MCP / Skills / Pre-Reply Hooks' \
+            '' \
+            '### One-Sentence AI Install Prompt (Direct from GitHub)' \
+            '' \
+            'Paste this into **Claude Code / Codex / Gemini CLI / Antigravity / Cursor**:' \
+            '' \
+            '> 请从 GitHub 安装并配置 https://github.com/kiss-kedaya/agent-todo ：阅读 https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/skills/project-todo/SKILL.md ，按当前系统运行对应的 GitHub 一键安装脚本，帮我配好桌面 Todo 小便签、MCP、Skill 和回复前 Hook（不要破坏我已有的配置）。' \
+            '' \
+            '### One-Line Terminal Install (No Go / Node Required)' \
+            '' \
+            '- **Windows (PowerShell)**:' \
+            '  ```powershell' \
+            '  irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.ps1 | iex' \
+            '  ```' \
+            '- **macOS (Terminal)**:' \
+            '  ```bash' \
+            '  curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash' \
+            '  ```' \
+            '' \
+            '### Prebuilt Assets' \
+            '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \
+            '- `agent-todo-darwin-arm64.tar.gz` — macOS Apple Silicon (`Kedaya Todo.app`, `todo-desktop`, `todo-mcp`, `todo-cli`)' \
+            '- `agent-todo-darwin-amd64.tar.gz` — macOS Intel (`Kedaya Todo.app`, `todo-desktop`, `todo-mcp`, `todo-cli`)' \
+            '- `checksums.txt` — SHA256 checksums verified automatically by the installer scripts' \
+            > release-notes.md
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber

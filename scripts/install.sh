@@ -158,7 +158,12 @@ build_from_repo() {
           exit 1
         fi
         log_info "Building todo-desktop -> ${DESKTOP_BIN}"
-        go build -tags "desktop,production" -o "$DESKTOP_BIN" ./cmd/todo-desktop
+        if [[ "$(uname -s)" == "Darwin" ]]; then
+          CGO_ENABLED=1 CGO_LDFLAGS="${CGO_LDFLAGS:-} -framework UniformTypeIdentifiers" \
+            go build -tags "desktop,production" -o "$DESKTOP_BIN" ./cmd/todo-desktop
+        else
+          go build -tags "desktop,production" -o "$DESKTOP_BIN" ./cmd/todo-desktop
+        fi
         chmod +x "$DESKTOP_BIN"
       fi
     fi
