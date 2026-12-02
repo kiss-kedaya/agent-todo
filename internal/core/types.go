@@ -100,6 +100,18 @@ type ProjectSummary struct {
 	LastUpdatedAt   string `json:"last_updated_at"`
 }
 
+// AgentProfile tracks an automatically discovered or configured agent identifier
+// along with its optional user-defined human-readable remark.
+type AgentProfile struct {
+	AgentID        string `json:"agent_id"`
+	Remark         string `json:"remark"`
+	Client         string `json:"client"`
+	LastProjectKey string `json:"last_project_key"`
+	FirstSeenAt    string `json:"first_seen_at"`
+	LastSeenAt     string `json:"last_seen_at"`
+	UpdatedAt      string `json:"updated_at"`
+}
+
 // FormatTime formats a time.Time in canonical UTC TimeLayout.
 func FormatTime(t time.Time) string {
 	return t.UTC().Format(TimeLayout)

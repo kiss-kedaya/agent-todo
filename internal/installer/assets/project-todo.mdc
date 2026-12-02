@@ -3,8 +3,8 @@ description: Project Todo reminder and multi-agent anti-mixup workflow
 alwaysApply: true
 ---
 
-Before finalizing any reply in this project:
-1. Use `project-todo` MCP (`list_todos` with `include_done: false`) to check incomplete project tasks if any may exist.
-2. Always pass a distinct `agent_id` when calling `create_todo`, `claim_todo`, `update_todo`, `complete_todo`, or `reopen_todo`.
-3. Claim unclaimed tasks via `claim_todo` before modifying them, and never overwrite or steal tasks owned by another agent unless explicitly instructed.
+When working in this project:
+1. IMMEDIATELY record any actionable user requirement or confirmed plan via `create_todo` (use `status: "waiting"` when awaiting user confirmation on a plan, or `status: "in_progress"` with `owner_agent` set when starting right away) so context compaction never loses track.
+2. Always pass your unique session `agent_id` when calling `create_todo`, `claim_todo`, `update_todo`, `complete_todo`, or `reopen_todo` so hook reminders route strictly to the owning agent.
+3. Only self-claim unclaimed tasks via `claim_todo` when they directly match your current conversation context, and never overwrite or steal tasks owned by another agent unless explicitly instructed.
 4. Actively advance your owned tasks and mark verified tasks done via `complete_todo`.

@@ -21,7 +21,7 @@ const defaultPollInterval = 400 * time.Millisecond
 
 // Build-time injectable repository metadata (override via -ldflags "-X main.AppVersion=...").
 var (
-	AppVersion     = "0.1.4"
+	AppVersion     = "0.1.5"
 	DefaultRepoURL = "https://github.com/kiss-kedaya/agent-todo"
 )
 
@@ -39,6 +39,7 @@ type InitialState struct {
 	DefaultProjectName string                `json:"defaultProjectName"`
 	Projects           []core.ProjectSummary `json:"projects"`
 	Todos              []core.Todo           `json:"todos"`
+	Agents             []core.AgentProfile   `json:"agents"`
 	Pinned             bool                  `json:"pinned"`
 	Prefs              DesktopPrefs          `json:"prefs"`
 	DBPath             string                `json:"dbPath"`
@@ -520,6 +521,14 @@ func (a *App) GetInitialState() (InitialState, error) {
 		todos = make([]core.Todo, 0)
 	}
 
+	agents, err := a.store.ListAgents(ctx, activeKey)
+	if err != nil {
+		return InitialState{}, err
+	}
+	if agents == nil {
+		agents = make([]core.AgentProfile, 0)
+	}
+
 	a.mu.Lock()
 	pinned := a.pinned
 	prefs := a.prefs
@@ -530,6 +539,7 @@ func (a *App) GetInitialState() (InitialState, error) {
 		DefaultProjectName: activeName,
 		Projects:           projects,
 		Todos:              todos,
+		Agents:             agents,
 		Pinned:             pinned,
 		Prefs:              prefs,
 		DBPath:             a.store.DBPath(),
@@ -729,6 +739,32 @@ func (a *App) ListEvents(todoID string) ([]core.TodoEvent, error) {
 		return make([]core.TodoEvent, 0), nil
 	}
 	return events, nil
+}
+
+// ListAgents returns all automatically discovered agents and their user-defined remarks.
+func (a *App) ListAgents(projectKey string) ([]core.AgentProfile, error) {
+	pk := strings.TrimSpace(projectKey)
+	if pk == "" {
+		pk = a.defaultProjectKey
+	}
+	agents, err := a.store.ListAgents(a.opContext(), pk)
+	if err != nil {
+		return nil, err
+	}
+	if agents == nil {
+		return make([]core.AgentProfile, 0), nil
+	}
+	return agents, nil
+}
+
+// SetAgentRemark sets or clears a human-readable remark for agentID and notifies the UI.
+func (a *App) SetAgentRemark(agentID, remark string) (core.AgentProfile, error) {
+	profile, err := a.store.SetAgentRemark(a.opContext(), agentID, remark)
+	if err != nil {
+		return core.AgentProfile{}, err
+	}
+	a.emitUpdated(time.Now().UnixNano())
+	return profile, nil
 }
 
 // GetPreferences returns the currently loaded desktop preferences.

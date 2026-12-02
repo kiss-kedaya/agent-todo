@@ -72,14 +72,16 @@ func TestMCPStdioLifecycle(t *testing.T) {
 		t.Fatalf("ListTools: %v", err)
 	}
 	wantTools := map[string]bool{
-		"list_todos":    false,
-		"create_todo":   false,
-		"claim_todo":    false,
-		"update_todo":   false,
-		"complete_todo": false,
-		"reopen_todo":   false,
-		"delete_todo":   false,
-		"list_projects": false,
+		"list_todos":       false,
+		"create_todo":      false,
+		"claim_todo":       false,
+		"update_todo":      false,
+		"complete_todo":    false,
+		"reopen_todo":      false,
+		"delete_todo":      false,
+		"list_projects":    false,
+		"list_agents":      false,
+		"set_agent_remark": false,
 	}
 	for _, tl := range toolsRes.Tools {
 		if _, ok := wantTools[tl.Name]; ok {
@@ -230,6 +232,37 @@ func TestMCPStdioLifecycle(t *testing.T) {
 	unmarshalToolResult(t, projRes, &projOut)
 	if projOut.Count != 1 || projOut.Projects[0].DoneCount != 1 {
 		t.Fatalf("unexpected list_projects output: %+v", projOut)
+	}
+
+	// 9a. set_agent_remark & list_agents roundtrip
+	remRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "set_agent_remark",
+		Arguments: map[string]any{
+			"agent_id": "codex:sess-2",
+			"remark":   "Backend Worker",
+		},
+	})
+	if err != nil || remRes.IsError {
+		t.Fatalf("set_agent_remark failed: err=%v res=%+v", err, remRes)
+	}
+	agentsRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "list_agents",
+		Arguments: map[string]any{"project_path": projDir},
+	})
+	if err != nil || agentsRes.IsError {
+		t.Fatalf("list_agents failed: err=%v res=%+v", err, agentsRes)
+	}
+	var agentsOut mcpserver.ListAgentsOutput
+	unmarshalToolResult(t, agentsRes, &agentsOut)
+	foundRemark := false
+	for _, a := range agentsOut.Agents {
+		if a.AgentID == "codex:sess-2" && a.Remark == "Backend Worker" {
+			foundRemark = true
+			break
+		}
+	}
+	if !foundRemark {
+		t.Fatalf("expected codex:sess-2 remark in list_agents, got %+v", agentsOut)
 	}
 
 	// 9b. create_todo without explicit agent_id falls back to MCP clientInfo + PID

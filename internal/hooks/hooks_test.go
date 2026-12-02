@@ -152,25 +152,31 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertReminderContents := func(t *testing.T, text string) {
+	assertUnclaimedOffer := func(t *testing.T, text string) {
 		t.Helper()
 		for _, must := range []string{
-			tOpen.ID, "Wire MCP config", "created_by=claude:s1", "owner=unclaimed", tOpen.CreatedAt,
-			tOther.ID, "Implement desktop frame", "created_by=codex:s2", "owner=codex:s2", tOther.CreatedAt,
-			"Do NOT modify or steal items owned by other agents",
+			"[Agent Todo]",
+			tOpen.ID, "Wire MCP config", "created_by=claude:s1", tOpen.CreatedAt,
+			"New unclaimed todo(s)",
+			"claim_todo",
+			"ignore it completely",
 		} {
 			if !strings.Contains(text, must) {
-				t.Fatalf("reminder missing %q\nfull text:\n%s", must, text)
+				t.Fatalf("unclaimed reminder missing %q\nfull text:\n%s", must, text)
 			}
+		}
+		if strings.Contains(text, tOther.ID) || strings.Contains(text, "Implement desktop frame") {
+			t.Fatalf("other agent's todo MUST NOT leak into reminder:\n%s", text)
 		}
 		if strings.Contains(text, doneTodo.ID) || strings.Contains(text, "Already shipped task") {
 			t.Fatalf("completed todo leaked into incomplete reminder:\n%s", text)
 		}
 	}
 
-	// Phase 2: Incomplete todos -> exact JSON payloads across all 5 clients
+	// Phase 2: Precision owner routing & single-offer unclaimed semantics across all 5 clients
 	t.Run("incomplete_reminder_all_clients", func(t *testing.T) {
-		// Claude Code & Codex (including UTF-8 BOM in stdin)
+		// Claude Code & Codex (including UTF-8 BOM in stdin):
+		// First call for a fresh session sees unclaimed tOpen ONCE, never sees codex:s2's tOther.
 		for _, client := range []string{"claude-code", "codex"} {
 			bomStdin := "\uFEFF" + `{"cwd":` + mustJSON(projDir) + `,"session_id":"sess-99","hook_event_name":"UserPromptSubmit"}`
 			out, _ := runCLI([]string{"hook", "--client", client}, bomStdin)
@@ -190,7 +196,19 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 			if payload.HookSpecificOutput.HookEventName != "UserPromptSubmit" {
 				t.Fatalf("%s hookEventName = %q, want UserPromptSubmit", client, payload.HookSpecificOutput.HookEventName)
 			}
-			assertReminderContents(t, payload.HookSpecificOutput.AdditionalContext)
+			assertUnclaimedOffer(t, payload.HookSpecificOutput.AdditionalContext)
+
+			// Second prompt from the SAME session without claiming tOpen -> MUST quiet-pass!
+			out2, _ := runCLI([]string{"hook", "--client", client}, bomStdin)
+			if strings.TrimSpace(out2) != "" {
+				t.Fatalf("%s repeat prompt without claiming expected quiet pass, got %q", client, out2)
+			}
+		}
+
+		// Owner-targeted routing: codex:s2 owns tOther -> codex:s2 DOES get reminded of tOther!
+		ownerOut, _ := runCLI([]string{"hook", "--client", "codex", "--agent", "codex:s2", "--project", projDir}, `{"hook_event_name":"UserPromptSubmit"}`)
+		if !strings.Contains(ownerOut, tOther.ID) || !strings.Contains(ownerOut, "Your claimed incomplete todo(s)") {
+			t.Fatalf("owning agent codex:s2 expected its own claimed todo, got %q", ownerOut)
 		}
 
 		// Gemini CLI
@@ -207,10 +225,12 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 		if gemPayload.HookSpecificOutput.HookEventName != "BeforeAgent" {
 			t.Fatalf("gemini hookEventName = %q, want BeforeAgent", gemPayload.HookSpecificOutput.HookEventName)
 		}
-		assertReminderContents(t, gemPayload.HookSpecificOutput.AdditionalContext)
+		assertUnclaimedOffer(t, gemPayload.HookSpecificOutput.AdditionalContext)
 
 		// Antigravity (NO metadata field inside systemMessage!)
-		agyStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":1,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		// Turn 1 initial model call (invocationNum=0, initialNumSteps=10) -> offers unclaimed tOpen ONCE
+		// and automatically registers antigravity:conv-77 in the agents table.
+		agyStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":0,"initialNumSteps":10,"workspacePaths":[` + mustJSON(projDir) + `]}`
 		agyOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyStdin)
 		var agyRaw map[string]any
 		if err := json.Unmarshal([]byte(agyOut), &agyRaw); err != nil {
@@ -225,21 +245,78 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 		if _, hasMeta := sysMsg["metadata"]; hasMeta {
 			t.Fatalf("antigravity systemMessage must NOT contain metadata: %v", sysMsg)
 		}
-		assertReminderContents(t, sysMsg["systemMessage"].(string))
+		assertUnclaimedOffer(t, sysMsg["systemMessage"].(string))
 
-		// Antigravity mid-turn PreInvocation (invocationNum > 1) must quiet-pass {} to avoid spamming tool loops.
-		agyRepeatStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":2,"workspacePaths":[` + mustJSON(projDir) + `]}`
-		agyRepeatOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyRepeatStdin)
-		if strings.TrimSpace(agyRepeatOut) != "{}" {
-			t.Fatalf("antigravity invocationNum=2 expected quiet {}, got %q", agyRepeatOut)
+		// Verify antigravity:conv-77 was auto-registered and attach a user remark.
+		if _, err := st.SetAgentRemark(ctx, "antigravity:conv-77", "Hook-Worker"); err != nil {
+			t.Fatalf("SetAgentRemark: %v", err)
 		}
 
-		// Antigravity SessionStart (camelCase hookEventName) still injects even if invocationNum > 1.
-		agySessionStdin := `{"conversationId":"conv-77","hookEventName":"SessionStart","invocationNum":2,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		// Turn 1 follow-up tool calls (same initialNumSteps=10, invocationNum=1 & 2) -> MUST quiet-pass {}.
+		for _, inv := range []string{"1", "2"} {
+			agyRepeatStdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":` + inv + `,"initialNumSteps":10,"workspacePaths":[` + mustJSON(projDir) + `]}`
+			agyRepeatOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyRepeatStdin)
+			if strings.TrimSpace(agyRepeatOut) != "{}" {
+				t.Fatalf("antigravity same-turn invocationNum=%s expected quiet {}, got %q", inv, agyRepeatOut)
+			}
+		}
+
+		// Turn 2 BEFORE claiming tOpen (initialNumSteps=14) -> tOpen was already offered once and ignored,
+		// and conv-77 owns nothing -> MUST quiet-pass {} (no context spam!).
+		agyTurn2Unclaimed := `{"conversationId":"conv-77","hookEventName":"PreInvocation","initialNumSteps":14,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyTurn2UnclaimedOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyTurn2Unclaimed)
+		if strings.TrimSpace(agyTurn2UnclaimedOut) != "{}" {
+			t.Fatalf("antigravity turn 2 without claiming expected quiet {}, got %q", agyTurn2UnclaimedOut)
+		}
+
+		// Now conv-77 claims tOpen! On Turn 3 (initialNumSteps=18), conv-77 MUST be reminded of its own
+		// claimed todo (including its remark), and ONLY ONCE for turn 3.
+		if _, err := st.ClaimTodo(ctx, store.ClaimTodoInput{ID: tOpen.ID, AgentID: "antigravity:conv-77"}); err != nil {
+			t.Fatalf("ClaimTodo: %v", err)
+		}
+		agyTurn3Stdin := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":0,"initialNumSteps":18,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyTurn3Out, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyTurn3Stdin)
+		if !strings.Contains(agyTurn3Out, tOpen.ID) || !strings.Contains(agyTurn3Out, "Your claimed incomplete todo(s)") || !strings.Contains(agyTurn3Out, "remark: Hook-Worker") {
+			t.Fatalf("antigravity turn 3 after claim expected claimed reminder + remark, got %q", agyTurn3Out)
+		}
+		// Follow-up tool call inside Turn 3 -> MUST quiet-pass {}.
+		agyTurn3Repeat := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":1,"initialNumSteps":18,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyTurn3RepeatOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyTurn3Repeat)
+		if strings.TrimSpace(agyTurn3RepeatOut) != "{}" {
+			t.Fatalf("antigravity turn 3 repeat expected quiet {}, got %q", agyTurn3RepeatOut)
+		}
+
+		// Another unrelated Antigravity session (conv-88) owns nothing and 0 unclaimed todos remain -> quiet {}.
+		agyOtherConv := `{"conversationId":"conv-88","hookEventName":"PreInvocation","initialNumSteps":2,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyOtherOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyOtherConv)
+		if strings.TrimSpace(agyOtherOut) != "{}" {
+			t.Fatalf("unrelated antigravity session expected quiet {}, got %q", agyOtherOut)
+		}
+
+		// Fallback when initialNumSteps is omitted: invocationNum=1 must quiet-pass {}.
+		agyNoStepsRepeat := `{"conversationId":"conv-77","hookEventName":"PreInvocation","invocationNum":1,"workspacePaths":[` + mustJSON(projDir) + `]}`
+		agyNoStepsOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agyNoStepsRepeat)
+		if strings.TrimSpace(agyNoStepsOut) != "{}" {
+			t.Fatalf("antigravity fallback invocationNum=1 expected quiet {}, got %q", agyNoStepsOut)
+		}
+
+		// Antigravity SessionStart (camelCase hookEventName) still injects claimed todos even if invocationNum > 0.
+		agySessionStdin := `{"conversationId":"conv-77","hookEventName":"SessionStart","invocationNum":2,"initialNumSteps":18,"workspacePaths":[` + mustJSON(projDir) + `]}`
 		agySessionOut, _ := runCLI([]string{"hook", "--client", "antigravity"}, agySessionStdin)
-		if !strings.Contains(agySessionOut, `"injectSteps"`) {
-			t.Fatalf("antigravity SessionStart expected injectSteps, got %q", agySessionOut)
+		if !strings.Contains(agySessionOut, `"injectSteps"`) || !strings.Contains(agySessionOut, tOpen.ID) {
+			t.Fatalf("antigravity SessionStart expected injectSteps with claimed todo, got %q", agySessionOut)
 		}
+
+		// Re-seed an unclaimed todo so Cursor & auto-detect tests observe a fresh unclaimed offer.
+		tOpen2, err := st.CreateTodo(ctx, store.CreateTodoInput{
+			ProjectPath: projDir,
+			Title:       "Wire MCP config",
+			AgentID:     "claude:s1",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tOpen = tOpen2
 
 		// Cursor beforeSubmitPrompt
 		curStdin := `{"hook_event_name":"beforeSubmitPrompt","conversation_id":"cur-5","workspace_roots":[` + mustJSON(projDir) + `]}`
@@ -251,7 +328,7 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 		if curPayload["continue"] != true {
 			t.Fatalf("cursor beforeSubmitPrompt continue = %v, want true", curPayload["continue"])
 		}
-		assertReminderContents(t, curPayload["additional_context"].(string))
+		assertUnclaimedOffer(t, curPayload["additional_context"].(string))
 
 		// Cursor sessionStart
 		curSessOut, _ := runCLI([]string{"hook", "--client", "cursor", "--event", "sessionStart", "--project", projDir}, `{}`)
@@ -262,7 +339,7 @@ func TestSubprocessHooksAllClientsQuietAndReminder(t *testing.T) {
 		if _, hasContinue := curSessPayload["continue"]; hasContinue {
 			t.Fatalf("cursor sessionStart should not require continue key, got %v", curSessPayload)
 		}
-		assertReminderContents(t, curSessPayload["additional_context"].(string))
+		assertUnclaimedOffer(t, curSessPayload["additional_context"].(string))
 	})
 
 	// Phase 3: Auto-detection test via env vars & stdin shapes
@@ -378,26 +455,40 @@ func TestFormatReminderAnnotatesWaitingItems(t *testing.T) {
 			CreatedAt: "2026-12-02T10:00:00.000000Z",
 		},
 		{
-			ID:         "td_wait_1",
+			ID:         "td_wait_mine",
 			Title:      "Confirm deployment window",
 			Status:     core.StatusWaiting,
+			CreatedBy:  "claude:1",
+			OwnerAgent: "claude:1",
+			CreatedAt:  "2026-12-02T10:05:00.000000Z",
+		},
+		{
+			ID:         "td_other_1",
+			Title:      "Other agent private work",
+			Status:     core.StatusInProgress,
 			CreatedBy:  "codex:2",
 			OwnerAgent: "codex:2",
-			CreatedAt:  "2026-12-02T10:05:00.000000Z",
+			CreatedAt:  "2026-12-02T10:06:00.000000Z",
 		},
 	}
 
 	out := hooks.FormatReminder("/work/demo", "demo", "claude:1", todos)
 	for _, want := range []string{
-		"[Project Todo Reminder]",
+		"[Agent Todo]",
 		"waiting=1",
-		"[td_open_1] (open) Regular task | created_by=claude:1 | owner=unclaimed | created_at=2026-12-02T10:00:00.000000Z",
-		"[td_wait_1] (waiting) [WAIT] Confirm deployment window | created_by=codex:2 | owner=codex:2 | created_at=2026-12-02T10:05:00.000000Z",
-		"Do NOT modify or steal items owned by other agents",
+		"[td_wait_mine] (waiting) [WAIT] Confirm deployment window | created_at=2026-12-02T10:05:00.000000Z",
+		"[td_open_1] (open) Regular task | created_by=claude:1 | created_at=2026-12-02T10:00:00.000000Z",
+		"current conversation context and user request",
+		"self-claim it via claim_todo",
+		"ignore it completely",
+		"create_todo",
 		"[WAIT]",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("FormatReminder missing %q\nfull output:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "td_other_1") || strings.Contains(out, "Other agent private work") {
+		t.Fatalf("FormatReminder MUST exclude todos owned by other agents:\n%s", out)
 	}
 }

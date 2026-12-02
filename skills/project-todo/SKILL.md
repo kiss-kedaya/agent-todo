@@ -50,17 +50,20 @@ When a user asks to install or configure `project-todo` from GitHub (`https://gi
    - Tell the user where the desktop sticky note was installed (`%LOCALAPPDATA%\AgentTodo\bin\todo-desktop.exe` on Windows, `~/Applications/Agent Todo.app` or `~/.local/bin/todo-desktop` on macOS).
    - For **Codex**, inform the user to approve the newly added `UserPromptSubmit` hook once via `/hooks` in Codex (Codex skips unapproved hooks until trusted in `[hooks.state]`).
 
-## 2. Multi-Agent Anti-Mixup Workflow
+## 2. Multi-Agent Anti-Mixup & Immediate Capture Workflow
 
-Follow these rules whenever multiple AI agents or terminals collaborate on the same project:
+Follow these rules whenever working on a project (single-agent or multi-agent):
 
-1. **Use a distinct `agent_id`**:
-   - Pass a clear, stable `agent_id` (e.g., `claude-backend`, `codex-reviewer`, `cursor-ui`, or your session identifier) on `create_todo`, `claim_todo`, `update_todo`, `complete_todo`, and `reopen_todo`.
+1. **Capture requirements IMMEDIATELY (prevent loss on compaction or pending approval)**:
+   - The moment you receive an actionable user requirement — or the user confirms a plan — call `create_todo` **immediately** before doing anything else. Do not stall or wait until work is finished.
+   - If the execution plan still needs user confirmation, create it immediately with `status: "waiting"` ("待确认") so it stays visible even if context compacts.
+   - If you are starting execution immediately, create it with `owner_agent: <your agent_id>` and `status: "in_progress"`.
+2. **Use your unique session `agent_id`**:
+   - Each AI session automatically gets its own distinct `agent_id` (for example `antigravity:<conversationId>`, `claude-code:<sessionId>`, `codex:<threadId>`), which is registered automatically and can be given a readable remark in the desktop app or via `set_agent_remark`.
+   - Always pass that exact `agent_id` on `create_todo`, `claim_todo`, `update_todo`, `complete_todo`, and `reopen_todo` so hook reminders route strictly to the owning agent.
    - `created_by` is immutable once recorded; `owner_agent` tracks who currently owns execution.
-2. **Check before acting (`list_todos`)**:
-   - Call `list_todos` (with `include_done: false` for active tasks or `true` for the full timeline) at task start and before wrapping up.
-3. **Claim before editing (`claim_todo`)**:
-   - Unclaimed tasks have `owner_agent: ""`. Call `claim_todo` with your `agent_id` before working on an unclaimed task.
+3. **Check & context-aware self-claim (`list_todos`, `claim_todo`)**:
+   - Unclaimed tasks have `owner_agent: ""`. Only self-claim an unclaimed task via `claim_todo` when it directly matches your current conversation context and user request; leave unrelated unclaimed tasks untouched for other agents.
    - If `claim_todo` fails with an ownership conflict, do **not** bypass with `force: true` unless the user explicitly tells you to take over that task.
 4. **Update & complete cleanly (`update_todo`, `complete_todo`)**:
    - Pass `expected_version` when updating shared tasks to catch concurrent edits.
@@ -78,24 +81,28 @@ Follow these rules whenever multiple AI agents or terminals collaborate on the s
 | `reopen_todo` | Reopen a completed todo | `id` (required), `status` (`open`/`waiting`/`in_progress`), `agent_id`, `expected_version`, `force` |
 | `delete_todo` | Delete a todo (enforces ownership & version) | `id` (required), `agent_id`, `expected_version`, `force` |
 | `list_projects` | Summarize tracked projects and counts | _(none)_ |
+| `list_agents` | List auto-registered agents and their remarks | `project_path` |
+| `set_agent_remark` | Set or clear a human-readable remark for an agent | `agent_id` (required), `remark` |
 
 > Status `waiting` ("待确认") marks items waiting for user or peer confirmation so they are surfaced in reminders and never silently forgotten.
 
-## 4. Responding to Pre-Response Hook Reminders
+## 4. Precision Pre-Response Hook Behavior
 
-Before each reply, your AI client hook runs:
+Your AI client hook runs:
 
 ```text
 "<cliBin>" hook --client <client-name>
 ```
 
-- When the project has **0 incomplete todos**, the hook exits `0` quietly with no reminder.
-- When incomplete todos exist, you receive `[Project Todo Reminder]` listing every open/waiting/in-progress item (`id`, `status`, `title`, `created_by`, `owner`, `created_at`).
+- **Strict owner routing & anti-spam**:
+  - Todos owned by **other agents** are **never** injected into your hook (zero cross-agent context confusion).
+  - Todos owned by **your `agent_id`** are reminded strictly to you (and at most once per user turn in Antigravity, never repeating across tool-call loops).
+  - **Unclaimed** todos are shown **at most once** per `(agent, todo, version)` so you can check against your current context and self-claim matching ones via `claim_todo`; if unrelated, ignore them and you will not be reminded about them again.
+  - When you own 0 incomplete todos and no new unclaimed todos exist, the hook exits `0` silently.
 - **Required behavior when reminded**:
-  1. Do **not** ignore the reminder.
-  2. Actively advance or complete items owned by your `agent_id`, or claim and execute relevant unclaimed items (`owner=unclaimed`).
-  3. Never modify or steal items owned by another agent unless explicitly instructed by the user.
-  4. If remaining todos belong to other agents or wait on user input, briefly note their status without fabricating completion.
+  1. Actively advance or complete items owned by your `agent_id` (passing `agent_id` on `complete_todo`).
+  2. For newly shown unclaimed items, only self-claim via `claim_todo(id=..., agent_id=...)` if they directly match your current conversation context; otherwise ignore them completely.
+  3. Record any new or confirmed user requirement into `create_todo` immediately so context compaction never loses track.
 
 ## 5. Client Profile Summary
 

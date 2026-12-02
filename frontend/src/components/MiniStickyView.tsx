@@ -1,12 +1,13 @@
 import React from 'react';
 import { Bot, Clock, Maximize2 } from 'lucide-react';
-import { formatCount } from '../lib/format';
+import { formatAgentLabel, formatAgentTooltip, formatCount } from '../lib/format';
 import type { Todo } from '../types/todo';
 import { QuickCreateBar } from './QuickCreateBar';
 
 interface MiniStickyViewProps {
   todos: Todo[];
   knownAgents: string[];
+  agentRemarks: Record<string, string>;
   currentAgentId: string;
   busy: boolean;
   quickInputRef: React.RefObject<HTMLInputElement | null>;
@@ -18,6 +19,7 @@ interface MiniStickyViewProps {
 export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
   todos,
   knownAgents,
+  agentRemarks,
   currentAgentId,
   busy,
   quickInputRef,
@@ -40,6 +42,7 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
       <QuickCreateBar
         inputRef={quickInputRef}
         knownAgents={knownAgents}
+        agentRemarks={agentRemarks}
         busy={busy}
         compact
         onCreate={onCreate}
@@ -132,15 +135,17 @@ export const MiniStickyView: React.FC<MiniStickyViewProps> = ({
                 )}
                 {todo.owner_agent && (
                   <span
-                    className="font-mono-tabular inline-flex max-w-[90px] shrink-0 items-center gap-0.5 truncate rounded px-1 py-0.5 text-[9.5px]"
+                    className="inline-flex max-w-[96px] shrink-0 items-center gap-0.5 truncate rounded px-1 py-0.5 text-[9.5px]"
                     style={{
                       backgroundColor: 'var(--paper-elevated)',
                       color: 'var(--paper-ink-muted)',
                     }}
-                    title={todo.owner_agent}
+                    title={formatAgentTooltip(todo.owner_agent, agentRemarks)}
                   >
                     <Bot className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                    <span className="truncate">{todo.owner_agent}</span>
+                    <span className="truncate">
+                      {formatAgentLabel(todo.owner_agent, agentRemarks)}
+                    </span>
                   </span>
                 )}
               </li>

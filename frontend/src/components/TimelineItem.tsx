@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   CalendarClock,
@@ -11,32 +11,41 @@ import {
   CircleDot,
   Clock,
   Copy,
-  Hand,
+  Hash,
   History,
   PenLine,
   Pencil,
-  Play,
-  RotateCcw,
   ShieldAlert,
+  Tag,
   Trash2,
+  UserMinus,
 } from 'lucide-react';
-import { formatTimestamp, getStaleInfo } from '../lib/format';
-import type { Todo, TodoEvent } from '../types/todo';
+import {
+  STATUS_LABELS,
+  formatAgentLabel,
+  formatAgentTooltip,
+  formatTimestamp,
+  getStaleInfo,
+} from '../lib/format';
+import type { Todo, TodoEvent, TodoStatus } from '../types/todo';
 
 interface TimelineItemProps {
   todo: Todo;
   isFirst: boolean;
   isLast: boolean;
   currentAgentId: string;
+  agentRemarks: Record<string, string>;
   busy: boolean;
   onClaim: (todo: Todo, force: boolean) => Promise<void>;
-  onConfirmWaiting: (todo: Todo) => Promise<void>;
-  onToggleWaiting: (todo: Todo) => Promise<void>;
+  onReleaseOwner: (todo: Todo) => Promise<void>;
+  onSetStatus: (todo: Todo, nextStatus: TodoStatus) => Promise<void>;
   onComplete: (todo: Todo, force: boolean) => Promise<void>;
   onReopen: (todo: Todo, force: boolean) => Promise<void>;
   onUpdate: (todo: Todo, title: string, notes: string) => Promise<void>;
   onDelete: (todo: Todo) => void;
+  onCopyId: (todo: Todo) => void;
   onCopyItem: (todo: Todo) => void;
+  onEditAgentRemark: (targetAgentId: string) => void;
   onLoadEvents: (todoId: string) => Promise<TodoEvent[]>;
 }
 
@@ -49,30 +58,48 @@ const ACTION_LABELS: Record<string, string> = {
   delete: '删除',
 };
 
+const STATUS_MENU_OPTIONS: Array<{
+  value: TodoStatus;
+  label: string;
+  dotColor: string;
+}> = [
+  { value: 'open', label: '待办', dotColor: 'var(--paper-border-strong)' },
+  { value: 'waiting', label: '待确认', dotColor: 'var(--paper-waiting)' },
+  { value: 'in_progress', label: '进行中', dotColor: 'var(--paper-accent)' },
+  { value: 'done', label: '已完成', dotColor: 'var(--paper-done)' },
+];
+
 export const TimelineItem: React.FC<TimelineItemProps> = ({
   todo,
   isFirst,
   isLast,
   currentAgentId,
+  agentRemarks,
   busy,
   onClaim,
-  onConfirmWaiting,
-  onToggleWaiting,
+  onReleaseOwner,
+  onSetStatus,
   onComplete,
   onReopen,
   onUpdate,
   onDelete,
+  onCopyId,
   onCopyItem,
+  onEditAgentRemark,
   onLoadEvents,
 }) => {
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(todo.title);
   const [editNotes, setEditNotes] = useState(todo.notes);
-  const [confirmTakeover, setConfirmTakeover] = useState(false);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [statusMenuUp, setStatusMenuUp] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [events, setEvents] = useState<TodoEvent[] | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedText, setCopiedText] = useState(false);
+
+  const statusMenuRef = useRef<HTMLDivElement | null>(null);
 
   const isDone = todo.status === 'done';
   const isWaiting = todo.status === 'waiting';
@@ -83,6 +110,39 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
   const canModify = isUnclaimed || isOwnedByMe;
 
   const staleInfo = getStaleInfo(todo);
+
+  useEffect(() => {
+    if (!statusMenuOpen) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target as Node)) {
+        setStatusMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setStatusMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [statusMenuOpen]);
+
+  const handleToggleStatusMenu = () => {
+    if (busy) return;
+    if (!statusMenuOpen && statusMenuRef.current) {
+      const rect = statusMenuRef.current.getBoundingClientRect();
+      setStatusMenuUp(window.innerHeight - rect.bottom < 220);
+    }
+    setStatusMenuOpen((prev) => !prev);
+  };
 
   const handleToggleEvents = async () => {
     if (eventsOpen) {
@@ -107,23 +167,54 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
     setEditing(false);
   };
 
-  const handleCopy = () => {
-    onCopyItem(todo);
+  const handleCopyIdClick = () => {
+    onCopyId(todo);
     setCopiedId(true);
-    window.setTimeout(() => setCopiedId(false), 1200);
+    window.setTimeout(() => setCopiedId(false), 1400);
+  };
+
+  const handleCopyTextClick = () => {
+    onCopyItem(todo);
+    setCopiedText(true);
+    window.setTimeout(() => setCopiedText(false), 1200);
   };
 
   const statusBadge = isDone
-    ? { label: '已完成', bg: 'var(--paper-done-soft)', color: 'var(--paper-done)' }
+    ? {
+        label: STATUS_LABELS.done,
+        bg: 'var(--paper-done-soft)',
+        color: 'var(--paper-done)',
+        dot: 'var(--paper-done)',
+      }
     : isWaiting
-      ? { label: '待确认', bg: 'var(--paper-waiting-soft)', color: 'var(--paper-waiting)' }
+      ? {
+          label: STATUS_LABELS.waiting,
+          bg: 'var(--paper-waiting-soft)',
+          color: 'var(--paper-waiting)',
+          dot: 'var(--paper-waiting)',
+        }
       : isInProgress
-        ? { label: '进行中', bg: 'var(--paper-accent-soft)', color: 'var(--paper-accent)' }
-        : { label: '待办', bg: 'var(--paper-elevated)', color: 'var(--paper-ink-muted)' };
+        ? {
+            label: STATUS_LABELS.in_progress,
+            bg: 'var(--paper-accent-soft)',
+            color: 'var(--paper-accent)',
+            dot: 'var(--paper-accent)',
+          }
+        : {
+            label: STATUS_LABELS.open,
+            bg: 'var(--paper-elevated)',
+            color: 'var(--paper-ink-muted)',
+            dot: 'var(--paper-border-strong)',
+          };
+
+  const creatorLabel = formatAgentLabel(todo.created_by, agentRemarks);
+  const creatorHasRemark = Boolean(agentRemarks[todo.created_by]?.trim());
+  const ownerLabel = todo.owner_agent ? formatAgentLabel(todo.owner_agent, agentRemarks) : '';
+  const ownerHasRemark = Boolean(todo.owner_agent && agentRemarks[todo.owner_agent]?.trim());
 
   return (
     <div
-      className="relative flex items-stretch gap-2"
+      className={`relative flex items-stretch gap-2 ${statusMenuOpen ? 'z-40' : ''}`}
       data-testid={`timeline-item-${todo.id}`}
       data-status={todo.status}
     >
@@ -195,7 +286,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
       {/* Sticky-Note Timeline Card */}
       <article
         className={`todo-card group mb-2 min-w-0 flex-1 rounded-xl border py-2 pr-2.5 pl-2.5 ${
-          isDone ? 'opacity-62' : 'opacity-100'
+          isDone && !statusMenuOpen ? 'opacity-72' : 'opacity-100'
         }`}
         style={{
           backgroundColor: isDone ? 'var(--paper-card-done)' : 'var(--paper-card)',
@@ -215,7 +306,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
           boxShadow: isDone ? 'none' : undefined,
         }}
       >
-        {/* Top Row: Clickable Checkbox + Title + Status & Stale Pills */}
+        {/* Top Row: Checkbox + Title + Status & Stale Pills */}
         <div className="flex items-start gap-2">
           <button
             type="button"
@@ -230,10 +321,10 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
             title={
               isDone
                 ? isOwnedByOther
-                  ? `点击重新打开（当前归属 ${todo.owner_agent}）`
+                  ? `点击重新打开（当前归属 ${ownerLabel}）`
                   : '点击重新打开'
                 : isOwnedByOther
-                  ? `该任务由 ${todo.owner_agent} 认领，不可直接完成`
+                  ? `该任务由 ${ownerLabel} 认领，可通过左下角状态菜单调整`
                   : '点击标记完成'
             }
             aria-label={isDone ? '重新打开待办' : '标记待办完成'}
@@ -396,7 +487,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
           </div>
         </div>
 
-        {/* Required 4 Metadata Fields Grid — Compact, wrap-anywhere (no ugly mid-word split) */}
+        {/* Required 4 Metadata Fields Grid — Clickable Agent Badges to Set Remarks */}
         <div
           className="mt-1.5 grid grid-cols-2 gap-x-2.5 gap-y-1 rounded-lg border px-2 py-1.5 text-[10.5px]"
           style={{
@@ -412,11 +503,26 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               <PenLine className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
               <span>写入者</span>
             </div>
-            <div
-              className="font-mono-tabular wrap-anywhere mt-0.5 font-medium leading-tight"
-              style={{ color: 'var(--paper-ink)' }}
-            >
-              {todo.created_by}
+            <div className="mt-0.5">
+              <button
+                type="button"
+                onClick={() => onEditAgentRemark(todo.created_by)}
+                title={formatAgentTooltip(todo.created_by, agentRemarks)}
+                className="no-drag hover-surface inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[10px] font-medium leading-tight"
+                style={{ color: 'var(--paper-ink)' }}
+              >
+                {creatorHasRemark && (
+                  <Tag
+                    className="h-2.5 w-2.5 shrink-0"
+                    strokeWidth={2}
+                    style={{ color: 'var(--paper-accent)' }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={creatorHasRemark ? 'truncate' : 'font-mono-tabular truncate'}>
+                  {creatorLabel}
+                </span>
+              </button>
             </div>
           </div>
 
@@ -430,8 +536,11 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
             </div>
             <div className="mt-0.5">
               {todo.owner_agent ? (
-                <span
-                  className="font-mono-tabular wrap-anywhere inline-block max-w-full rounded px-1.5 py-0.5 text-[10px] font-medium leading-tight"
+                <button
+                  type="button"
+                  onClick={() => onEditAgentRemark(todo.owner_agent)}
+                  title={formatAgentTooltip(todo.owner_agent, agentRemarks)}
+                  className="no-drag pressable inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-left text-[10px] font-medium leading-tight"
                   style={{
                     backgroundColor: isOwnedByMe
                       ? 'var(--paper-accent-soft)'
@@ -439,8 +548,18 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                     color: isOwnedByMe ? 'var(--paper-accent)' : 'var(--paper-ink)',
                   }}
                 >
-                  {todo.owner_agent}
-                </span>
+                  {ownerHasRemark && (
+                    <Tag
+                      className="h-2.5 w-2.5 shrink-0"
+                      strokeWidth={2}
+                      style={{ color: 'var(--paper-accent)' }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className={ownerHasRemark ? 'truncate' : 'font-mono-tabular truncate'}>
+                    {ownerLabel}
+                  </span>
+                </button>
               ) : (
                 <span
                   className="inline-block rounded border border-dashed px-1.5 py-0.5 text-[10px] leading-tight whitespace-nowrap"
@@ -493,144 +612,192 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
           </div>
         </div>
 
-        {/* Quiet Hover/Focus Action Strip — fixed min-height so cards never jump */}
+        {/* Bottom Strip: Anti-Misclick Status Dropdown + Copy ID + Right Utilities */}
         <div className="mt-1.5 flex min-h-[24px] items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
-            {isDone ? (
+            {/* Anti-misclick Status Dropdown */}
+            <div ref={statusMenuRef} className="no-drag relative">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void onReopen(todo, isOwnedByOther)}
-                className="hover-surface pressable no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium disabled:opacity-50"
+                onClick={handleToggleStatusMenu}
+                aria-haspopup="menu"
+                aria-expanded={statusMenuOpen}
+                aria-label={`设置待办状态（当前：${statusBadge.label}）`}
+                title="点击展开菜单自由切换状态或归属（防误触）"
+                className="hover-surface pressable inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium disabled:opacity-50"
                 style={{
-                  borderColor: 'var(--paper-border-strong)',
-                  color: 'var(--paper-ink-muted)',
+                  borderColor: statusMenuOpen
+                    ? 'var(--paper-accent)'
+                    : 'var(--paper-border-strong)',
+                  backgroundColor: statusMenuOpen ? 'var(--paper-accent-soft)' : 'var(--paper-bg)',
+                  color: statusMenuOpen ? 'var(--paper-accent)' : statusBadge.color,
+                  boxShadow: statusMenuOpen ? '0 0 0 2px var(--paper-accent-soft)' : undefined,
                 }}
               >
-                <RotateCcw className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>重开</span>
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: statusBadge.dot }}
+                />
+                <span>{statusBadge.label}</span>
+                <ChevronDown
+                  className={`h-2.5 w-2.5 shrink-0 transition-transform duration-150 ${
+                    statusMenuOpen ? 'rotate-180' : 'rotate-0'
+                  }`}
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
               </button>
-            ) : isOwnedByOther ? (
-              confirmTakeover ? (
-                <div className="flex flex-wrap items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmTakeover(false);
-                      void onClaim(todo, true);
-                    }}
-                    className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium text-white disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--paper-danger)' }}
-                  >
-                    <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                    <span>确认接管</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmTakeover(false)}
-                    className="hover-surface pressable no-drag rounded-md border px-1.5 py-0.5 text-[10.5px]"
-                    style={{
-                      borderColor: 'var(--paper-border-strong)',
-                      color: 'var(--paper-ink-muted)',
-                    }}
-                  >
-                    取消
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setConfirmTakeover(true)}
-                  className="hover-surface pressable no-drag inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] disabled:opacity-50"
+
+              {statusMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="切换待办状态"
+                  className={`popover-enter popover-surface absolute left-0 z-50 w-36 rounded-xl border p-1 ${
+                    statusMenuUp ? 'bottom-[calc(100%+4px)]' : 'top-[calc(100%+4px)]'
+                  }`}
                   style={{
                     borderColor: 'var(--paper-border-strong)',
-                    color: 'var(--paper-ink-muted)',
+                    transformOrigin: statusMenuUp ? 'bottom left' : 'top left',
                   }}
-                  title="由其他 Agent 认领，点击可申请接管"
                 >
-                  <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={1.9} aria-hidden="true" />
-                  <span>接管</span>
-                </button>
-              )
-            ) : isWaiting ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onConfirmWaiting(todo)}
-                className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-50"
-                style={{
-                  backgroundColor: 'var(--paper-waiting-soft)',
-                  color: 'var(--paper-waiting)',
-                }}
-              >
-                <Play className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden="true" />
-                <span>确认推进</span>
-              </button>
-            ) : isUnclaimed ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onClaim(todo, false)}
-                className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-50"
-                style={{
-                  backgroundColor: 'var(--paper-accent-soft)',
-                  color: 'var(--paper-accent)',
-                }}
-              >
-                <Hand className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>认领</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onComplete(todo, false)}
-                className="pressable no-drag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-50"
-                style={{
-                  backgroundColor: 'var(--paper-done-soft)',
-                  color: 'var(--paper-done)',
-                }}
-              >
-                <CheckCircle2 className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>完成</span>
-              </button>
-            )}
+                  <div
+                    className="px-2 py-0.5 text-[9.5px] font-medium"
+                    style={{ color: 'var(--paper-ink-faint)' }}
+                  >
+                    切换状态
+                  </div>
+                  {STATUS_MENU_OPTIONS.map((opt) => {
+                    const selected = opt.value === todo.status;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        disabled={busy}
+                        onClick={() => {
+                          setStatusMenuOpen(false);
+                          if (!selected) {
+                            void onSetStatus(todo, opt.value);
+                          }
+                        }}
+                        className="hover-surface pressable flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11px]"
+                        style={{
+                          backgroundColor: selected ? 'var(--paper-accent-soft)' : 'transparent',
+                          color: selected ? 'var(--paper-accent)' : 'var(--paper-ink)',
+                          fontWeight: selected ? 600 : 500,
+                        }}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: opt.dotColor }}
+                          />
+                          <span>{opt.label}</span>
+                        </span>
+                        {selected && (
+                          <Check className="h-3 w-3 shrink-0" strokeWidth={2.4} aria-hidden="true" />
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  <div
+                    className="my-1 h-px w-full"
+                    style={{ backgroundColor: 'var(--paper-border)' }}
+                  />
+                  <div
+                    className="px-2 py-0.5 text-[9.5px] font-medium"
+                    style={{ color: 'var(--paper-ink-faint)' }}
+                  >
+                    归属操作
+                  </div>
+
+                  {!isOwnedByMe && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={busy}
+                      onClick={() => {
+                        setStatusMenuOpen(false);
+                        void onClaim(todo, isOwnedByOther);
+                      }}
+                      className="hover-surface pressable flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[10.5px] font-medium"
+                      style={{ color: 'var(--paper-ink)' }}
+                    >
+                      <ShieldAlert
+                        className="h-3 w-3 shrink-0"
+                        strokeWidth={2}
+                        style={{ color: 'var(--paper-accent)' }}
+                        aria-hidden="true"
+                      />
+                      <span>{isOwnedByOther ? '由当前身份接管' : '由当前身份认领'}</span>
+                    </button>
+                  )}
+
+                  {todo.owner_agent && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={busy}
+                      onClick={() => {
+                        setStatusMenuOpen(false);
+                        void onReleaseOwner(todo);
+                      }}
+                      className="hover-surface pressable flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[10.5px] font-medium"
+                      style={{ color: 'var(--paper-ink-muted)' }}
+                    >
+                      <UserMinus className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+                      <span>释放为待认领</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* One-Click Copy Todo ID Button (for handoff to any Agent) */}
+            <button
+              type="button"
+              onClick={handleCopyIdClick}
+              title={`复制任务 ID：${todo.id}（粘贴发给任意 Agent 即可让其认领接手）`}
+              aria-label={`复制任务 ID ${todo.id}`}
+              className="hover-surface pressable no-drag font-mono-tabular inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium"
+              style={{
+                borderColor: copiedId ? 'var(--paper-done)' : 'var(--paper-border-strong)',
+                backgroundColor: copiedId ? 'var(--paper-done-soft)' : 'var(--paper-bg)',
+                color: copiedId ? 'var(--paper-done)' : 'var(--paper-ink-muted)',
+              }}
+            >
+              {copiedId ? (
+                <>
+                  <Check className="h-2.5 w-2.5 shrink-0" strokeWidth={2.4} aria-hidden="true" />
+                  <span>已复制 ID</span>
+                </>
+              ) : (
+                <>
+                  <Hash className="h-2.5 w-2.5 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+                  <span>复制 ID</span>
+                </>
+              )}
+            </button>
           </div>
 
           <div className="card-actions-reveal flex shrink-0 items-center gap-0.5">
             <button
               type="button"
-              onClick={handleCopy}
+              onClick={handleCopyTextClick}
               title="复制单条待办文本"
               aria-label="复制单条待办文本"
               className="hover-surface pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md"
-              style={{ color: copiedId ? 'var(--paper-done)' : 'var(--paper-ink-muted)' }}
+              style={{ color: copiedText ? 'var(--paper-done)' : 'var(--paper-ink-muted)' }}
             >
-              {copiedId ? (
+              {copiedText ? (
                 <Check className="h-3 w-3" strokeWidth={2.2} aria-hidden="true" />
               ) : (
                 <Copy className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
               )}
             </button>
-
-            {!isDone && canModify && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onToggleWaiting(todo)}
-                title={isWaiting ? '取消待确认并恢复推进' : '标记为待确认'}
-                aria-label={isWaiting ? '取消待确认' : '标记为待确认'}
-                className="hover-surface pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-40"
-                style={{
-                  color: isWaiting ? 'var(--paper-waiting)' : 'var(--paper-ink-muted)',
-                  backgroundColor: isWaiting ? 'var(--paper-waiting-soft)' : 'transparent',
-                }}
-              >
-                <Clock className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-              </button>
-            )}
 
             {!isDone && canModify && !editing && (
               <button
@@ -673,7 +840,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               onClick={() => onDelete(todo)}
               title={
                 isOwnedByOther
-                  ? `由 ${todo.owner_agent} 认领，请先接管后再删除`
+                  ? `由 ${ownerLabel} 认领，请先在左下角状态菜单接管或释放后再删除`
                   : '删除待办（支持 4.5 秒内撤销）'
               }
               aria-label="删除待办"
@@ -711,11 +878,13 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                         {ACTION_LABELS[ev.action] || ev.action}
                       </strong>
                       {' · '}
-                      <span className="font-mono-tabular">{ev.actor_agent}</span>
+                      <span className="font-mono-tabular" title={ev.actor_agent}>
+                        {formatAgentLabel(ev.actor_agent, agentRemarks)}
+                      </span>
                       {ev.new_owner && ev.prev_owner !== ev.new_owner && (
-                        <span style={{ color: 'var(--paper-ink-muted)' }}>
+                        <span style={{ color: 'var(--paper-ink-muted)' }} title={ev.new_owner}>
                           {' '}
-                          (→ {ev.new_owner})
+                          (→ {formatAgentLabel(ev.new_owner, agentRemarks)})
                         </span>
                       )}
                     </span>

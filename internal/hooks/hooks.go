@@ -6,15 +6,19 @@ package hooks
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/kedaya/todo/internal/core"
+	"github.com/kedaya/todo/internal/platform"
 	"github.com/kedaya/todo/internal/store"
 )
 
@@ -47,17 +51,18 @@ type Options struct {
 }
 
 type stdinPayload struct {
-	HookEventName  string   `json:"hook_event_name"`
-	HookEventCamel string   `json:"hookEventName"`
-	SessionID      string   `json:"session_id"`
-	ConversationID string   `json:"conversation_id"`
-	ConvIDCamel    string   `json:"conversationId"`
-	TurnID         string   `json:"turn_id"`
-	AgentType      string   `json:"agent_type"`
-	InvocationNum  *int     `json:"invocationNum"`
-	CWD            string   `json:"cwd"`
-	WorkspacePaths []string `json:"workspacePaths"`
-	WorkspaceRoots []string `json:"workspace_roots"`
+	HookEventName   string   `json:"hook_event_name"`
+	HookEventCamel  string   `json:"hookEventName"`
+	SessionID       string   `json:"session_id"`
+	ConversationID  string   `json:"conversation_id"`
+	ConvIDCamel     string   `json:"conversationId"`
+	TurnID          string   `json:"turn_id"`
+	AgentType       string   `json:"agent_type"`
+	InvocationNum   *int     `json:"invocationNum"`
+	InitialNumSteps *int     `json:"initialNumSteps"`
+	CWD             string   `json:"cwd"`
+	WorkspacePaths  []string `json:"workspacePaths"`
+	WorkspaceRoots  []string `json:"workspace_roots"`
 }
 
 // Run executes the pre-response hook and writes the client-formatted output to
@@ -89,13 +94,22 @@ func Run(ctx context.Context, opts Options) {
 
 	client := resolveClient(opts.Client, payload, opts.Getenv)
 	event := resolveEvent(client, opts.Event, payload)
+	agentID := resolveHookAgentID(opts.AgentID, client, payload, opts.Getenv)
+	stableAgent := hasStableAgentID(opts.AgentID, payload, opts.Getenv)
+
+	stateKey := ""
+	if stableAgent {
+		stateKey = agentID
+	} else if convID := firstNonEmpty(payload.ConvIDCamel, payload.ConversationID, payload.SessionID); convID != "" {
+		stateKey = convID
+	}
+	statePath, hasStatePath := agentHookStatePath(stateKey, opts.DBPath)
+	state := loadAgentHookState(statePath, hasStatePath)
 
 	// Antigravity invokes PreInvocation before every model call inside a multi-tool
-	// turn (incrementing invocationNum on each step). Only inject on the initial
-	// model call (invocationNum <= 1 or omitted) so long tool loops are not spammed.
-	if client == ClientAntigravity &&
-		strings.EqualFold(event, "PreInvocation") &&
-		payload.InvocationNum != nil && *payload.InvocationNum > 1 {
+	// turn (same conversationId & initialNumSteps, incrementing invocationNum).
+	// Deduplicate strictly to at most ONCE per user turn so tool loops never spam.
+	if shouldSkipAntigravityRepeat(client, event, payload, state, hasStatePath) {
 		writeQuietPass(opts.Stdout, client, event)
 		return
 	}
@@ -116,8 +130,6 @@ func Run(ctx context.Context, opts Options) {
 		return
 	}
 
-	agentID := resolveHookAgentID(opts.AgentID, client, payload, opts.Getenv)
-
 	st, err := store.Open(opts.DBPath)
 	if err != nil {
 		fmt.Fprintf(opts.Stderr, "todo hook: open store: %v\n", err)
@@ -125,6 +137,21 @@ func Run(ctx context.Context, opts Options) {
 		return
 	}
 	defer func() { _ = st.Close() }()
+
+	// Automatically register each distinct agent session in SQLite so the desktop UI
+	// can display it and attach a human-readable remark immediately.
+	agentRemark := ""
+	if stableAgent {
+		if prof, touchErr := st.TouchAgent(ctx, store.TouchAgentInput{
+			AgentID:    agentID,
+			Client:     string(client),
+			ProjectKey: projKey,
+		}); touchErr == nil {
+			agentRemark = prof.Remark
+		}
+	} else if prof, ok, getErr := st.GetAgent(ctx, agentID); getErr == nil && ok {
+		agentRemark = prof.Remark
+	}
 
 	todos, err := st.ListTodos(ctx, store.ListTodosFilter{
 		ProjectKey:  projKey,
@@ -136,51 +163,215 @@ func Run(ctx context.Context, opts Options) {
 		return
 	}
 
-	if len(todos) == 0 {
+	// Precision routing:
+	// - Owned by THIS agent -> always remind (once per turn in Antigravity).
+	// - Unclaimed -> offer ONCE per (agent, todo, version) for context-based self-claim;
+	//   if the agent ignores it, never nag this agent about it on subsequent turns.
+	// - Owned by OTHER agents -> NEVER inject (prevents context confusion).
+	var ownedTodos, freshUnclaimed []core.Todo
+	for _, t := range todos {
+		switch t.OwnerAgent {
+		case agentID:
+			ownedTodos = append(ownedTodos, t)
+		case "":
+			if !stableAgent || state.OfferedUnclaimed[t.ID] != t.Version {
+				freshUnclaimed = append(freshUnclaimed, t)
+			}
+		}
+	}
+
+	stateDirty := false
+	if client == ClientAntigravity && strings.EqualFold(event, "PreInvocation") && payload.InitialNumSteps != nil {
+		if !state.HasTurnSteps || state.LastTurnSteps != *payload.InitialNumSteps {
+			state.HasTurnSteps = true
+			state.LastTurnSteps = *payload.InitialNumSteps
+			stateDirty = true
+		}
+	}
+	if stableAgent && len(freshUnclaimed) > 0 {
+		if state.OfferedUnclaimed == nil {
+			state.OfferedUnclaimed = make(map[string]int64, len(freshUnclaimed))
+		}
+		for _, t := range freshUnclaimed {
+			state.OfferedUnclaimed[t.ID] = t.Version
+		}
+		trimOfferedMap(state.OfferedUnclaimed, 256)
+		stateDirty = true
+	}
+	if stateDirty && hasStatePath {
+		saveAgentHookState(statePath, state)
+	}
+
+	if len(ownedTodos) == 0 && len(freshUnclaimed) == 0 {
 		writeQuietPass(opts.Stdout, client, event)
 		return
 	}
 
-	reminder := FormatReminder(projKey, projName, agentID, todos)
+	reminder := FormatTargetedReminder(projKey, projName, agentID, agentRemark, ownedTodos, freshUnclaimed)
 	writeReminder(opts.Stdout, client, event, reminder)
 }
 
-// FormatReminder renders a concise structured pre-response reminder containing
-// all incomplete todos and multi-agent anti-mixup guidance.
+// FormatReminder renders a concise targeted pre-response reminder from a mixed
+// todo list by automatically excluding items owned by other agents.
 func FormatReminder(projectKey, projectName, currentAgent string, todos []core.Todo) string {
-	waitingCount := 0
+	var owned, unclaimed []core.Todo
 	for _, t := range todos {
-		if t.Status == core.StatusWaiting {
-			waitingCount++
+		switch t.OwnerAgent {
+		case currentAgent:
+			owned = append(owned, t)
+		case "":
+			unclaimed = append(unclaimed, t)
 		}
+	}
+	return FormatTargetedReminder(projectKey, projectName, currentAgent, "", owned, unclaimed)
+}
+
+// FormatTargetedReminder renders a focused, low-noise reminder scoped strictly
+// to this agent's own claimed todos and newly-seen unclaimed todos.
+func FormatTargetedReminder(projectKey, projectName, currentAgent, agentRemark string, ownedTodos, unclaimedTodos []core.Todo) string {
+	var b strings.Builder
+	if strings.TrimSpace(agentRemark) != "" {
+		fmt.Fprintf(&b, "[Agent Todo] Project %q (%s) | Your Agent ID: %s (remark: %s)\n",
+			projectName, projectKey, currentAgent, strings.TrimSpace(agentRemark))
+	} else {
+		fmt.Fprintf(&b, "[Agent Todo] Project %q (%s) | Your Agent ID: %s\n",
+			projectName, projectKey, currentAgent)
 	}
 
-	var b strings.Builder
-	if waitingCount > 0 {
-		fmt.Fprintf(&b, "[Project Todo Reminder] Project %q (%s) has %d incomplete todo(s) (waiting=%d). Current agent: %s.\n",
-			projectName, projectKey, len(todos), waitingCount, currentAgent)
-	} else {
-		fmt.Fprintf(&b, "[Project Todo Reminder] Project %q (%s) has %d incomplete todo(s). Current agent: %s.\n",
-			projectName, projectKey, len(todos), currentAgent)
-	}
-	for _, t := range todos {
-		owner := t.OwnerAgent
-		if owner == "" {
-			owner = "unclaimed"
+	if len(ownedTodos) > 0 {
+		waitingOwned := 0
+		for _, t := range ownedTodos {
+			if t.Status == core.StatusWaiting {
+				waitingOwned++
+			}
 		}
-		prefix := ""
-		if t.Status == core.StatusWaiting {
-			prefix = "[WAIT] "
+		if waitingOwned > 0 {
+			fmt.Fprintf(&b, "Your claimed incomplete todo(s) (%d, waiting=%d):\n", len(ownedTodos), waitingOwned)
+		} else {
+			fmt.Fprintf(&b, "Your claimed incomplete todo(s) (%d):\n", len(ownedTodos))
 		}
-		fmt.Fprintf(&b, "- [%s] (%s) %s%s | created_by=%s | owner=%s | created_at=%s\n",
-			t.ID, t.Status, prefix, t.Title, t.CreatedBy, owner, t.CreatedAt)
+		for _, t := range ownedTodos {
+			prefix := ""
+			if t.Status == core.StatusWaiting {
+				prefix = "[WAIT] "
+			}
+			fmt.Fprintf(&b, "- [%s] (%s) %s%s | created_at=%s\n",
+				t.ID, t.Status, prefix, t.Title, t.CreatedAt)
+		}
+		fmt.Fprintf(&b, "Advance your claimed todo(s) as relevant and call complete_todo(id=..., agent_id=%q) once verified.", currentAgent)
+		if waitingOwned > 0 {
+			b.WriteString(" Prioritize confirming or unblocking [WAIT] items first.")
+		}
+		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "Action required: Before finalizing your reply, check these incomplete todos and actively advance or complete items owned by %q or unclaimed items (claim first via claim_todo). Do NOT modify or steal items owned by other agents.",
-		currentAgent)
-	if waitingCount > 0 {
-		b.WriteString(" Prioritize confirming or unblocking [WAIT] (waiting) items first.")
+
+	if len(unclaimedTodos) > 0 {
+		fmt.Fprintf(&b, "New unclaimed todo(s) (%d, shown once to this agent - ignore if unrelated):\n", len(unclaimedTodos))
+		for _, t := range unclaimedTodos {
+			prefix := ""
+			if t.Status == core.StatusWaiting {
+				prefix = "[WAIT] "
+			}
+			fmt.Fprintf(&b, "- [%s] (%s) %s%s | created_by=%s | created_at=%s\n",
+				t.ID, t.Status, prefix, t.Title, t.CreatedBy, t.CreatedAt)
+		}
+		fmt.Fprintf(&b, "Only if an unclaimed item directly matches your current conversation context and user request, self-claim it via claim_todo(id=..., agent_id=%q). Otherwise ignore it completely and stay focused on the user's request.\n", currentAgent)
 	}
+
+	fmt.Fprintf(&b, "Tip: When you receive or confirm a new actionable requirement, record it immediately via create_todo(agent_id=%q, owner_agent=%q) (or status=\"waiting\" if awaiting user confirmation) so context compaction never loses track.",
+		currentAgent, currentAgent)
 	return b.String()
+}
+
+type agentHookState struct {
+	LastTurnSteps    int              `json:"last_turn_steps"`
+	HasTurnSteps     bool             `json:"has_turn_steps"`
+	OfferedUnclaimed map[string]int64 `json:"offered_unclaimed,omitempty"`
+}
+
+func hasStableAgentID(explicit string, p stdinPayload, getenv func(string) string) bool {
+	return firstNonEmpty(
+		explicit,
+		getenv("TODO_AGENT_ID"),
+		p.SessionID,
+		p.ConvIDCamel,
+		p.ConversationID,
+		p.TurnID,
+		getenv("CODEX_THREAD_ID"),
+	) != ""
+}
+
+func shouldSkipAntigravityRepeat(client ClientProfile, event string, p stdinPayload, state agentHookState, hasStatePath bool) bool {
+	if client != ClientAntigravity || !strings.EqualFold(event, "PreInvocation") {
+		return false
+	}
+
+	if hasStatePath && p.InitialNumSteps != nil {
+		return state.HasTurnSteps && state.LastTurnSteps == *p.InitialNumSteps
+	}
+
+	// Fallback when initialNumSteps or conversationId is omitted (for example,
+	// turn 0 where proto3 omits initialNumSteps=0): Antigravity invocationNum
+	// is 0-indexed (0/omitted on the initial call, 1+ on follow-up tool loops).
+	return p.InvocationNum != nil && *p.InvocationNum > 0
+}
+
+func agentHookStatePath(stateKey, dbPath string) (string, bool) {
+	if strings.TrimSpace(stateKey) == "" {
+		return "", false
+	}
+	resolvedDB := strings.TrimSpace(dbPath)
+	if resolvedDB == "" {
+		var err error
+		resolvedDB, err = platform.DefaultDBPath()
+		if err != nil {
+			return "", false
+		}
+	}
+	sum := sha256.Sum256([]byte(stateKey))
+	name := hex.EncodeToString(sum[:8]) + ".json"
+	return filepath.Join(filepath.Dir(filepath.Clean(resolvedDB)), "hook-dedup", name), true
+}
+
+func loadAgentHookState(path string, ok bool) agentHookState {
+	if !ok || path == "" {
+		return agentHookState{}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return agentHookState{}
+	}
+	var st agentHookState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return agentHookState{}
+	}
+	return st
+}
+
+func saveAgentHookState(path string, st agentHookState) {
+	if path == "" {
+		return
+	}
+	data, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	_ = os.WriteFile(path, data, 0o600)
+}
+
+func trimOfferedMap(m map[string]int64, maxEntries int) {
+	if len(m) <= maxEntries {
+		return
+	}
+	for k := range m {
+		delete(m, k)
+		if len(m) <= maxEntries/2 {
+			return
+		}
+	}
 }
 
 func resolveClient(flagClient string, p stdinPayload, getenv func(string) string) ClientProfile {

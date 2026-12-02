@@ -40,6 +40,16 @@ export interface ProjectSummary {
   last_updated_at: string;
 }
 
+export interface AgentProfile {
+  agent_id: string;
+  remark: string;
+  client: string;
+  last_project_key: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  updated_at: string;
+}
+
 export interface AppInfo {
   version: string;
   repoUrl: string;
@@ -89,6 +99,7 @@ export interface InitialState {
   defaultProjectName: string;
   projects: ProjectSummary[];
   todos: Todo[];
+  agents?: AgentProfile[];
   pinned: boolean;
   prefs: DesktopPrefs;
   dbPath: string;

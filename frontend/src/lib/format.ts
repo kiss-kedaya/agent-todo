@@ -98,7 +98,59 @@ export interface ParsedInlineAgent {
 }
 
 const COMPLETE_AT_TOKEN_RE = /(^|\s)@([A-Za-z0-9_.:/-]+)/;
-const TRAILING_AT_QUERY_RE = /(^|\s)@([A-Za-z0-9_.:/-]*)$/;
+const TRAILING_AT_QUERY_RE = /(^|\s)@([^\s@]*)$/;
+
+const UUID_SUFFIX_RE = /^([A-Za-z0-9_.-]+):([0-9a-fA-F]{8})-[0-9a-fA-F-]{12,}$/;
+const LONG_SUFFIX_RE = /^([A-Za-z0-9_.-]+):([A-Za-z0-9_-]{18,})$/;
+
+/**
+ * Compacts long session-UUID agent IDs (e.g. antigravity:6b0be260-935d-...) to
+ * a readable prefix + 8-char suffix while leaving short IDs untouched.
+ */
+export function formatShortAgentId(agentId: string): string {
+  const s = agentId.trim();
+  if (!s) return '';
+  const uuidMatch = UUID_SUFFIX_RE.exec(s);
+  if (uuidMatch) {
+    return `${uuidMatch[1]}:${uuidMatch[2]}`;
+  }
+  const longMatch = LONG_SUFFIX_RE.exec(s);
+  if (longMatch) {
+    return `${longMatch[1]}:${longMatch[2].slice(0, 8)}…`;
+  }
+  return s;
+}
+
+/**
+ * Returns the user-defined remark for an agent if configured, otherwise a
+ * compact readable form of the canonical agent_id.
+ */
+export function formatAgentLabel(
+  agentId: string,
+  remarks?: Record<string, string>,
+): string {
+  const s = agentId.trim();
+  if (!s) return '';
+  const remark = remarks?.[s]?.trim();
+  if (remark) return remark;
+  return formatShortAgentId(s);
+}
+
+/**
+ * Returns a detailed hover tooltip displaying both remark and canonical agent_id.
+ */
+export function formatAgentTooltip(
+  agentId: string,
+  remarks?: Record<string, string>,
+): string {
+  const s = agentId.trim();
+  if (!s) return '';
+  const remark = remarks?.[s]?.trim();
+  if (remark) {
+    return `备注：${remark}\n标识：${s}（点击修改备注）`;
+  }
+  return `标识：${s}（点击设置备注）`;
+}
 
 /**
  * Parses `@agent` mention tokens inline from a quick-create title input.

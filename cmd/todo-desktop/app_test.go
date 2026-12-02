@@ -524,3 +524,67 @@ func TestSingleInstanceID(t *testing.T) {
 		t.Fatalf("expected distinct custom singleInstanceIDs, got %q and %q", customA, customB)
 	}
 }
+
+func TestAppAgentRemarksAndForcedStatusSwitching(t *testing.T) {
+	app := openTestApp(t)
+	initState, err := app.GetInitialState()
+	if err != nil {
+		t.Fatalf("GetInitialState: %v", err)
+	}
+
+	created, err := app.CreateTodo(initState.DefaultProjectKey, "Status dropdown test", "", "antigravity:6b0be260-935d-401b-adc9-e536a702574a", "desktop:tester")
+	if err != nil {
+		t.Fatalf("CreateTodo: %v", err)
+	}
+
+	prof, err := app.SetAgentRemark("antigravity:6b0be260-935d-401b-adc9-e536a702574a", "桌面开发")
+	if err != nil {
+		t.Fatalf("SetAgentRemark: %v", err)
+	}
+	if prof.Remark != "桌面开发" {
+		t.Fatalf("Remark = %q, want 桌面开发", prof.Remark)
+	}
+
+	agents, err := app.ListAgents(initState.DefaultProjectKey)
+	if err != nil {
+		t.Fatalf("ListAgents: %v", err)
+	}
+	found := false
+	for _, a := range agents {
+		if a.AgentID == "antigravity:6b0be260-935d-401b-adc9-e536a702574a" && a.Remark == "桌面开发" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("ListAgents missing remarked agent: %+v", agents)
+	}
+
+	// Desktop user freely switches status on another agent's todo via status dropdown (force=true).
+	stDone := "done"
+	doneTodo, err := app.UpdateTodo(UpdateTodoRequest{
+		ID:              created.ID,
+		AgentID:         "desktop:tester",
+		Status:          &stDone,
+		ExpectedVersion: created.Version,
+		Force:           true,
+	})
+	if err != nil || doneTodo.Status != core.StatusDone || doneTodo.CompletedAt == nil {
+		t.Fatalf("forced status -> done failed: err=%v todo=%+v", err, doneTodo)
+	}
+
+	// Release owner back to unclaimed while reopening to waiting.
+	stWait := "waiting"
+	emptyOwner := ""
+	released, err := app.UpdateTodo(UpdateTodoRequest{
+		ID:              created.ID,
+		AgentID:         "desktop:tester",
+		Status:          &stWait,
+		OwnerAgent:      &emptyOwner,
+		ExpectedVersion: doneTodo.Version,
+		Force:           true,
+	})
+	if err != nil || released.Status != core.StatusWaiting || released.OwnerAgent != "" || released.CompletedAt != nil {
+		t.Fatalf("release + waiting failed: err=%v todo=%+v", err, released)
+	}
+}

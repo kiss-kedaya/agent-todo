@@ -34,15 +34,19 @@ import { ShortcutsPopover } from './components/ShortcutsPopover';
 import { TimelineItem } from './components/TimelineItem';
 import { UpdatePopover } from './components/UpdatePopover';
 import {
+  STATUS_LABELS,
+  formatAgentLabel,
   formatCount,
   formatError,
   formatIncompleteChecklistMarkdown,
+  formatShortAgentId,
   formatTodoChecklistItem,
   getDayGroupKey,
 } from './lib/format';
 import { desktopAPI } from './lib/wails';
 import type {
   AgentFilterMode,
+  AgentProfile,
   DayGroupKey,
   DesktopPrefs,
   FilterMode,
@@ -50,6 +54,7 @@ import type {
   ThemeMode,
   Todo,
   TodoEvent,
+  TodoStatus,
   UpdateInfo,
 } from './types/todo';
 
@@ -103,6 +108,9 @@ export function App() {
   const [selectedProjectKey, setSelectedProjectKey] = useState('');
   const [defaultProjectName, setDefaultProjectName] = useState('');
   const [todos, setTodos] = useState<Todo[]>([]);
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
+  const [agentPopoverOpen, setAgentPopoverOpen] = useState(false);
+  const [focusRemarkAgentId, setFocusRemarkAgentId] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [agentFilter, setAgentFilter] = useState<AgentFilterMode>('all');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -111,7 +119,7 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [agentId, setAgentId] = useState('desktop:user');
-  const [appVersion, setAppVersion] = useState('0.1.2');
+  const [appVersion, setAppVersion] = useState('0.1.5');
   const [issuesUrl, setIssuesUrl] = useState('');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -166,12 +174,14 @@ export function App() {
 
   const refreshData = useCallback(async (projectKeyOverride?: string) => {
     const targetProject = projectKeyOverride ?? selectedProjectRef.current;
-    const [nextProjects, nextTodos] = await Promise.all([
+    const [nextProjects, nextTodos, nextAgents] = await Promise.all([
       desktopAPI.listProjects(),
       desktopAPI.listTodos(targetProject, true, ''),
+      desktopAPI.listAgents(targetProject).catch(() => [] as AgentProfile[]),
     ]);
     setProjects(nextProjects ?? []);
     setTodos(nextTodos ?? []);
+    setAgents(nextAgents ?? []);
   }, []);
 
   const commitPendingDelete = useCallback(
@@ -275,6 +285,7 @@ export function App() {
         setSelectedProjectKey(initialProject);
         setDefaultProjectName(init.defaultProjectName);
         setTodos(init.todos ?? []);
+        setAgents(init.agents ?? []);
         setAgentId(resolvedAgent);
         if (init.version) setAppVersion(init.version);
         if (init.issuesUrl) setIssuesUrl(init.issuesUrl);
@@ -558,13 +569,41 @@ export function App() {
     }
   };
 
-  const handleConfirmWaiting = async (todo: Todo) => {
+  const handleSaveAgentRemark = async (targetAgentId: string, remark: string) => {
+    setErrorMsg(null);
+    try {
+      await desktopAPI.setAgentRemark(targetAgentId, remark);
+      await refreshData();
+      showInfoToast(
+        remark
+          ? `已设置备注：${remark} (${formatShortAgentId(targetAgentId)})`
+          : `已清除 ${formatShortAgentId(targetAgentId)} 的备注`,
+        2000,
+      );
+    } catch (err) {
+      setErrorMsg(formatError(err));
+    }
+  };
+
+  const handleEditAgentRemark = (targetAgentId: string) => {
+    if (!targetAgentId) return;
+    setFocusRemarkAgentId(targetAgentId);
+    setAgentPopoverOpen(true);
+  };
+
+  const handleSetStatus = async (todo: Todo, nextStatus: TodoStatus) => {
     setBusy(true);
     setErrorMsg(null);
     try {
-      await desktopAPI.claimTodo(todo.id, agentId, todo.version, false);
+      await desktopAPI.updateTodo({
+        id: todo.id,
+        agent_id: agentId,
+        status: nextStatus,
+        expected_version: todo.version,
+        force: true,
+      });
       await refreshData();
-      showInfoToast('已确认推进为进行中', 1600);
+      showInfoToast(`状态已切换为「${STATUS_LABELS[nextStatus] || nextStatus}」`, 1600);
     } catch (err) {
       setErrorMsg(formatError(err));
       await refreshData().catch(() => {});
@@ -573,21 +612,20 @@ export function App() {
     }
   };
 
-  const handleToggleWaiting = async (todo: Todo) => {
+  const handleReleaseOwner = async (todo: Todo) => {
     setBusy(true);
     setErrorMsg(null);
-    const nextStatus =
-      todo.status === 'waiting' ? (todo.owner_agent ? 'in_progress' : 'open') : 'waiting';
     try {
       await desktopAPI.updateTodo({
         id: todo.id,
         agent_id: agentId,
-        status: nextStatus,
+        owner_agent: '',
+        status: todo.status === 'in_progress' ? 'open' : todo.status,
         expected_version: todo.version,
-        force: false,
+        force: true,
       });
       await refreshData();
-      showInfoToast(nextStatus === 'waiting' ? '已标记为待确认' : '已恢复推进状态', 1600);
+      showInfoToast('已释放为待认领', 1600);
     } catch (err) {
       setErrorMsg(formatError(err));
       await refreshData().catch(() => {});
@@ -713,6 +751,15 @@ export function App() {
     }
   };
 
+  const handleCopyTodoId = async (todo: Todo) => {
+    try {
+      await navigator.clipboard.writeText(todo.id);
+      showInfoToast(`已复制 ID：${todo.id}（可直接发给 Agent 接手）`, 2200);
+    } catch {
+      setErrorMsg('无法访问系统剪贴板');
+    }
+  };
+
   const handleCopySingleItem = async (todo: Todo) => {
     try {
       await navigator.clipboard.writeText(formatTodoChecklistItem(todo));
@@ -756,15 +803,28 @@ export function App() {
     return found?.project_name || defaultProjectName || selectedProjectKey;
   }, [projectOptions, selectedProjectKey, defaultProjectName]);
 
+  const agentRemarks = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const a of agents) {
+      if (a.agent_id && a.remark && a.remark.trim()) {
+        map[a.agent_id] = a.remark.trim();
+      }
+    }
+    return map;
+  }, [agents]);
+
   const knownAgents = useMemo(() => {
     const set = new Set<string>();
     if (agentId) set.add(agentId);
+    for (const a of agents) {
+      if (a.agent_id) set.add(a.agent_id);
+    }
     for (const t of activeTodos) {
       if (t.owner_agent) set.add(t.owner_agent);
       if (t.created_by) set.add(t.created_by);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [activeTodos, agentId]);
+  }, [activeTodos, agents, agentId]);
 
   const ownerAgents = useMemo(() => {
     const set = new Set<string>();
@@ -788,6 +848,7 @@ export function App() {
   }, [projectOptions]);
 
   const agentSelectOptions = useMemo<CustomSelectOption[]>(() => {
+    const myLabel = formatAgentLabel(agentId, agentRemarks);
     const base: CustomSelectOption[] = [
       {
         value: 'all',
@@ -796,7 +857,7 @@ export function App() {
       },
       {
         value: 'mine',
-        label: `我的 (${agentId})`,
+        label: `我的 (${myLabel})`,
         icon: <User className="h-3 w-3" strokeWidth={2} aria-hidden="true" />,
       },
       {
@@ -807,14 +868,16 @@ export function App() {
     ];
     for (const a of ownerAgents) {
       if (a === agentId) continue;
+      const remark = agentRemarks[a]?.trim();
       base.push({
         value: a,
-        label: `@${a}`,
+        label: remark || `@${formatShortAgentId(a)}`,
+        subtitle: remark ? a : undefined,
         icon: <Bot className="h-3 w-3" strokeWidth={2} aria-hidden="true" />,
       });
     }
     return base;
-  }, [agentId, ownerAgents]);
+  }, [agentId, agentRemarks, ownerAgents]);
 
   const counts = useMemo(() => {
     let active = 0;
@@ -868,12 +931,15 @@ export function App() {
       }
 
       if (q) {
-        const hay = `${t.title}\n${t.notes}\n${t.owner_agent}\n${t.created_by}`.toLowerCase();
+        const ownerRemark = agentRemarks[t.owner_agent] ?? '';
+        const creatorRemark = agentRemarks[t.created_by] ?? '';
+        const hay =
+          `${t.id}\n${t.title}\n${t.notes}\n${t.owner_agent}\n${t.created_by}\n${ownerRemark}\n${creatorRemark}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [activeTodos, filterMode, agentFilter, agentId, searchQuery]);
+  }, [activeTodos, filterMode, agentFilter, agentId, agentRemarks, searchQuery]);
 
   const groupedTimeline = useMemo(() => {
     const buckets: Record<DayGroupKey, Todo[]> = {
@@ -1168,6 +1234,7 @@ export function App() {
         <MiniStickyView
           todos={activeTodos}
           knownAgents={knownAgents}
+          agentRemarks={agentRemarks}
           currentAgentId={agentId}
           busy={busy}
           quickInputRef={quickInputRef}
@@ -1207,7 +1274,16 @@ export function App() {
               <AgentIdentityPopover
                 agentId={agentId}
                 knownAgents={knownAgents}
-                onSave={handleSaveAgent}
+                agents={agents}
+                agentRemarks={agentRemarks}
+                open={agentPopoverOpen}
+                focusAgentId={focusRemarkAgentId}
+                onOpenChange={(next) => {
+                  setAgentPopoverOpen(next);
+                  if (!next) setFocusRemarkAgentId(null);
+                }}
+                onSaveIdentity={handleSaveAgent}
+                onSaveRemark={handleSaveAgentRemark}
               />
 
               <button
@@ -1234,6 +1310,7 @@ export function App() {
             <QuickCreateBar
               inputRef={quickInputRef}
               knownAgents={knownAgents}
+              agentRemarks={agentRemarks}
               busy={busy}
               onCreate={handleQuickCreate}
             />
@@ -1568,15 +1645,18 @@ export function App() {
                               isFirst={false}
                               isLast={isLastGroup && itemIdx === group.items.length - 1}
                               currentAgentId={agentId}
+                              agentRemarks={agentRemarks}
                               busy={busy}
                               onClaim={handleClaim}
-                              onConfirmWaiting={handleConfirmWaiting}
-                              onToggleWaiting={handleToggleWaiting}
+                              onReleaseOwner={handleReleaseOwner}
+                              onSetStatus={handleSetStatus}
                               onComplete={handleComplete}
                               onReopen={handleReopen}
                               onUpdate={handleUpdate}
                               onDelete={handleRequestDelete}
+                              onCopyId={(t) => void handleCopyTodoId(t)}
                               onCopyItem={handleCopySingleItem}
+                              onEditAgentRemark={handleEditAgentRemark}
                               onLoadEvents={handleLoadEvents}
                             />
                           ))}

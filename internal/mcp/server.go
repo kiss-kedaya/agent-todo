@@ -26,9 +26,10 @@ func NewServer(st *store.Store) *mcp.Server {
 		Name:    ServerName,
 		Version: ServerVersion,
 	}, &mcp.ServerOptions{
-		Instructions: "Use project-todo tools to track per-project tasks across multiple AI agents. " +
-			"Check list_todos before starting or finishing work, claim unclaimed tasks with claim_todo before editing them, " +
-			"and do not overwrite tasks owned by another agent unless force=true is explicitly intended.",
+		Instructions: "Use project-todo tools to track per-project tasks across multiple AI agents and preserve requirements across context compaction. " +
+			"IMMEDIATELY call create_todo as soon as you receive an actionable user requirement or the user confirms a plan — do not delay or wait until completion (use status=waiting when awaiting user confirmation on a plan, or status=in_progress with owner_agent set when starting right away). " +
+			"Always pass your unique session agent_id (shown by hooks) on write calls so pre-response reminders route strictly to the owning agent. " +
+			"Only self-claim unclaimed tasks that directly match your current conversation context, never overwrite tasks owned by another agent unless force=true is explicitly intended, and call complete_todo once verified.",
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -222,6 +223,42 @@ func NewServer(st *store.Store) *mcp.Server {
 		}, nil
 	})
 
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_agents",
+		Description: "List automatically registered agents and their user-defined remarks.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ListAgentsInput) (*mcp.CallToolResult, ListAgentsOutput, error) {
+		pk := ""
+		if strings.TrimSpace(in.ProjectPath) != "" {
+			var err error
+			pk, _, err = core.ResolveProjectKey(in.ProjectPath)
+			if err != nil {
+				return nil, ListAgentsOutput{}, err
+			}
+		}
+		agents, err := st.ListAgents(ctx, pk)
+		if err != nil {
+			return nil, ListAgentsOutput{}, err
+		}
+		if agents == nil {
+			agents = make([]core.AgentProfile, 0)
+		}
+		return nil, ListAgentsOutput{
+			Agents: agents,
+			Count:  len(agents),
+		}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "set_agent_remark",
+		Description: "Set or clear a human-readable remark (alias) for an agent_id.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in SetAgentRemarkInput) (*mcp.CallToolResult, AgentOutput, error) {
+		agent, err := st.SetAgentRemark(ctx, in.AgentID, in.Remark)
+		if err != nil {
+			return nil, AgentOutput{}, err
+		}
+		return nil, AgentOutput{Agent: agent}, nil
+	})
+
 	return s
 }
 
@@ -339,4 +376,26 @@ type ListProjectsInput struct{}
 type ListProjectsOutput struct {
 	Projects []core.ProjectSummary `json:"projects"`
 	Count    int                   `json:"count"`
+}
+
+// ListAgentsInput defines parameters for list_agents.
+type ListAgentsInput struct {
+	ProjectPath string `json:"project_path,omitempty" jsonschema:"Optional project directory path to prioritize agents active in that project"`
+}
+
+// ListAgentsOutput defines the result of list_agents.
+type ListAgentsOutput struct {
+	Agents []core.AgentProfile `json:"agents"`
+	Count  int                 `json:"count"`
+}
+
+// SetAgentRemarkInput defines parameters for set_agent_remark.
+type SetAgentRemarkInput struct {
+	AgentID string `json:"agent_id" jsonschema:"Canonical agent_id to annotate"`
+	Remark  string `json:"remark" jsonschema:"Human-readable remark or alias (empty string clears the remark)"`
+}
+
+// AgentOutput wraps a single AgentProfile.
+type AgentOutput struct {
+	Agent core.AgentProfile `json:"agent"`
 }

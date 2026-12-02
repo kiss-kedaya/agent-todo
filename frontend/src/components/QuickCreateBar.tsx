@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Bot, Clock, CornerDownLeft, FileText, Plus, X } from 'lucide-react';
-import { parseInlineAgent } from '../lib/format';
+import { formatAgentLabel, parseInlineAgent } from '../lib/format';
 
 interface QuickCreateBarProps {
   inputRef: React.RefObject<HTMLInputElement | null>;
   knownAgents: string[];
+  agentRemarks: Record<string, string>;
   busy: boolean;
   compact?: boolean;
   onCreate: (title: string, notes: string, ownerAgent: string, status: string) => Promise<boolean>;
@@ -13,6 +14,7 @@ interface QuickCreateBarProps {
 export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
   inputRef,
   knownAgents,
+  agentRemarks,
   busy,
   compact = false,
   onCreate,
@@ -27,8 +29,13 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
   const matchingAgents = useMemo(() => {
     if (parsed.activeAtQuery === null) return [];
     const q = parsed.activeAtQuery.toLowerCase();
-    return knownAgents.filter((a) => a.toLowerCase().includes(q)).slice(0, 5);
-  }, [knownAgents, parsed.activeAtQuery]);
+    return knownAgents
+      .filter((a) => {
+        const remark = (agentRemarks[a] ?? '').toLowerCase();
+        return a.toLowerCase().includes(q) || remark.includes(q);
+      })
+      .slice(0, 6);
+  }, [knownAgents, agentRemarks, parsed.activeAtQuery]);
 
   const handleSelectAgentChip = (agent: string) => {
     if (parsed.activeTokenStart >= 0 && parsed.activeTokenEnd >= parsed.activeTokenStart) {
@@ -148,7 +155,7 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
               title={`@${parsed.ownerAgent}`}
             >
               <Bot className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span className="truncate">@{parsed.ownerAgent}</span>
+              <span className="truncate">@{formatAgentLabel(parsed.ownerAgent, agentRemarks)}</span>
               <button
                 type="button"
                 onClick={handleClearParsedOwner}
@@ -160,22 +167,28 @@ export const QuickCreateBar: React.FC<QuickCreateBarProps> = ({
             </span>
           )}
 
-          {matchingAgents.map((agent) => (
-            <button
-              key={agent}
-              type="button"
-              onClick={() => handleSelectAgentChip(agent)}
-              title={`@${agent}`}
-              className="pressable font-mono-tabular inline-flex max-w-full items-center gap-0.5 truncate rounded-full border px-1.5 py-0.5 text-[10px]"
-              style={{
-                borderColor: 'var(--paper-border-strong)',
-                backgroundColor: 'var(--paper-elevated)',
-                color: 'var(--paper-ink-muted)',
-              }}
-            >
-              <span className="truncate">@{agent}</span>
-            </button>
-          ))}
+          {matchingAgents.map((agent) => {
+            const label = formatAgentLabel(agent, agentRemarks);
+            const hasRemark = Boolean(agentRemarks[agent]?.trim());
+            return (
+              <button
+                key={agent}
+                type="button"
+                onClick={() => handleSelectAgentChip(agent)}
+                title={hasRemark ? `${label} (${agent})` : `@${agent}`}
+                className="pressable inline-flex max-w-full items-center gap-0.5 truncate rounded-full border px-1.5 py-0.5 text-[10px]"
+                style={{
+                  borderColor: 'var(--paper-border-strong)',
+                  backgroundColor: 'var(--paper-elevated)',
+                  color: 'var(--paper-ink-muted)',
+                }}
+              >
+                <span className={hasRemark ? 'truncate font-medium' : 'font-mono-tabular truncate'}>
+                  @{label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 

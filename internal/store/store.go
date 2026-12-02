@@ -197,6 +197,17 @@ CREATE TABLE IF NOT EXISTS todo_events (
 );
 CREATE INDEX IF NOT EXISTS idx_todo_events_todo_created ON todo_events(todo_id, created_at, event_id);
 CREATE INDEX IF NOT EXISTS idx_todo_events_project_created ON todo_events(project_key, created_at, event_id);
+
+CREATE TABLE IF NOT EXISTS agents (
+	agent_id TEXT PRIMARY KEY,
+	remark TEXT NOT NULL DEFAULT '',
+	client TEXT NOT NULL DEFAULT '',
+	last_project_key TEXT NOT NULL DEFAULT '',
+	first_seen_at TEXT NOT NULL,
+	last_seen_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agents_last_seen ON agents(last_seen_at DESC, agent_id);
 `
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("init schema: %w", err)
@@ -425,6 +436,15 @@ INSERT INTO todos (
 			return fmt.Errorf("insert todo: %w", err)
 		}
 
+		if err := upsertAgentConn(ctx, conn, actor, "", todo.ProjectKey, now); err != nil {
+			return err
+		}
+		if todo.OwnerAgent != "" && todo.OwnerAgent != actor {
+			if err := upsertAgentConn(ctx, conn, todo.OwnerAgent, "", todo.ProjectKey, now); err != nil {
+				return err
+			}
+		}
+
 		return insertEvent(ctx, conn, core.TodoEvent{
 			EventID:    core.NewID("ev"),
 			TodoID:     todo.ID,
@@ -558,6 +578,10 @@ WHERE id = ? AND version = ?;`,
 			actor, string(nextStatus), now, nextVersion, cur.ID, cur.Version,
 		); err != nil {
 			return fmt.Errorf("claim todo: %w", err)
+		}
+
+		if err := upsertAgentConn(ctx, conn, actor, "", cur.ProjectKey, now); err != nil {
+			return err
 		}
 
 		if err := insertEvent(ctx, conn, core.TodoEvent{

@@ -1,4 +1,5 @@
 import type {
+  AgentProfile,
   AppInfo,
   DesktopPrefs,
   InitialState,
@@ -61,6 +62,8 @@ interface WailsAppBindings {
     force: boolean,
   ): Promise<Todo>;
   ListEvents(todoID: string): Promise<TodoEvent[]>;
+  ListAgents?(projectKey: string): Promise<AgentProfile[]>;
+  SetAgentRemark?(agentID: string, remark: string): Promise<AgentProfile>;
   GetPreferences(): Promise<DesktopPrefs>;
   SavePreferences(prefs: DesktopPrefs): Promise<DesktopPrefs>;
   SaveWindowBounds(): Promise<DesktopPrefs>;
@@ -187,6 +190,22 @@ export const desktopAPI = {
 
   listEvents(todoID: string): Promise<TodoEvent[]> {
     return getAppBridge().ListEvents(todoID);
+  },
+
+  listAgents(projectKey = ''): Promise<AgentProfile[]> {
+    const app = getAppBridge();
+    if (typeof app.ListAgents === 'function') {
+      return app.ListAgents(projectKey);
+    }
+    return Promise.resolve([]);
+  },
+
+  setAgentRemark(agentID: string, remark: string): Promise<AgentProfile> {
+    const app = getAppBridge();
+    if (typeof app.SetAgentRemark === 'function') {
+      return app.SetAgentRemark(agentID, remark);
+    }
+    return Promise.reject(new Error('当前后端版本不支持 Agent 备注，请重启或更新到最新版。'));
   },
 
   getPreferences(): Promise<DesktopPrefs> {
