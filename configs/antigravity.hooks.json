@@ -1,0 +1,12 @@
+{
+  "project-todo-reminder": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"/abs/path/to/todo-cli\" hook --client antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}

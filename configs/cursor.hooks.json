@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "\"/abs/path/to/todo-cli\" hook --client cursor --event sessionStart",
+        "timeout": 5
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "\"/abs/path/to/todo-cli\" hook --client cursor --event beforeSubmitPrompt",
+        "timeout": 5
+      }
+    ]
+  }
+}

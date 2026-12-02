@@ -1,0 +1,4 @@
+[mcp_servers.project-todo]
+command = "/abs/path/to/todo-mcp"
+args = []
+enabled = true

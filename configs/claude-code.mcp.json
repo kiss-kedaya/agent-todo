@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "project-todo": {
+      "type": "stdio",
+      "command": "/abs/path/to/todo-mcp",
+      "args": []
+    }
+  }
+}

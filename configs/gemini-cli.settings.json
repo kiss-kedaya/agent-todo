@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "project-todo": {
+      "command": "/abs/path/to/todo-mcp",
+      "args": []
+    }
+  },
+  "hooks": {
+    "BeforeAgent": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "name": "project-todo-reminder",
+            "type": "command",
+            "command": "\"/abs/path/to/todo-cli\" hook --client gemini-cli",
+            "timeout": 5000
+          }
+        ]
+      }
+    ]
+  }
+}

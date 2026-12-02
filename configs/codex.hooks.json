@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/abs/path/to/todo-cli\" hook --client codex",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
