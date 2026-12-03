@@ -119,7 +119,7 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [agentId, setAgentId] = useState('desktop:user');
-  const [appVersion, setAppVersion] = useState('0.1.6');
+  const [appVersion, setAppVersion] = useState('0.1.7');
   const [issuesUrl, setIssuesUrl] = useState('');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);

@@ -21,7 +21,7 @@ const defaultPollInterval = 400 * time.Millisecond
 
 // Build-time injectable repository metadata (override via -ldflags "-X main.AppVersion=...").
 var (
-	AppVersion     = "0.1.6"
+	AppVersion     = core.Version
 	DefaultRepoURL = "https://github.com/kiss-kedaya/agent-todo"
 )
 

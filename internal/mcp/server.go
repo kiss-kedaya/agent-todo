@@ -17,8 +17,8 @@ import (
 // ServerName is the canonical MCP server name.
 const ServerName = "project-todo"
 
-// ServerVersion is the MCP server implementation version.
-const ServerVersion = "0.1.0"
+// ServerVersion returns the MCP server implementation version.
+var ServerVersion = core.Version
 
 // NewServer constructs an MCP server wired to st with all project-todo tools.
 func NewServer(st *store.Store) *mcp.Server {

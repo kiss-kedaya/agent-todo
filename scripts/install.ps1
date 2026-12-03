@@ -1,4 +1,4 @@
-[CmdletBinding(PositionalBinding = $false)]
+﻿[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Clients = "",
     [string]$Scope = "",
@@ -13,6 +13,7 @@ param(
     [switch]$Uninstall,
     [switch]$SkipBuild,
     [switch]$AddToPath,
+    [switch]$NoAddToPath,
     [switch]$Json,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$ExtraArgs
@@ -43,9 +44,11 @@ if (-not $DryRun -and $env:AGENT_TODO_DRY_RUN -and ($truthy -contains $env:AGENT
 if (-not $Uninstall -and $env:AGENT_TODO_UNINSTALL -and ($truthy -contains $env:AGENT_TODO_UNINSTALL.Trim().ToLowerInvariant())) { $Uninstall = $true }
 if (-not $SkipBuild -and $env:AGENT_TODO_SKIP_BUILD -and ($truthy -contains $env:AGENT_TODO_SKIP_BUILD.Trim().ToLowerInvariant())) { $SkipBuild = $true }
 if (-not $AddToPath -and $env:AGENT_TODO_ADD_TO_PATH -and ($truthy -contains $env:AGENT_TODO_ADD_TO_PATH.Trim().ToLowerInvariant())) { $AddToPath = $true }
+if (-not $NoAddToPath -and $env:AGENT_TODO_NO_ADD_TO_PATH -and ($truthy -contains $env:AGENT_TODO_NO_ADD_TO_PATH.Trim().ToLowerInvariant())) { $NoAddToPath = $true }
 if (-not $Json -and $env:AGENT_TODO_JSON -and ($truthy -contains $env:AGENT_TODO_JSON.Trim().ToLowerInvariant())) { $Json = $true }
 
 $isPiped = [string]::IsNullOrWhiteSpace($PSCommandPath)
+$customHome = -not [string]::IsNullOrWhiteSpace($HomeDir)
 
 function Write-Info([string]$Message) {
     if (-not $Json) {
@@ -78,28 +81,76 @@ $cliBin = Join-Path $BinDir "todo-cli.exe"
 $mcpBin = Join-Path $BinDir "todo-mcp.exe"
 $desktopBin = Join-Path $BinDir "todo-desktop.exe"
 
+$dataDir = if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
+    Join-Path $env:APPDATA "AgentTodo"
+} else {
+    Join-Path $HOME ".agent-todo"
+}
+$manifestPath = Join-Path $dataDir "install-manifest.json"
+$script:HotSwapped = New-Object System.Collections.Generic.List[string]
+$script:VerifiedSha256 = ""
+$script:InstallSource = if ($useGitHub) { "github-release" } else { "local-source" }
+
+function Install-BinaryHotSwap([string]$SourcePath, [string]$DestPath, [string]$BinName) {
+    $parent = Split-Path -Parent $DestPath
+    if (-not (Test-Path $parent)) {
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+
+    # Best-effort cleanup of stale unlocked .old.* files from earlier hot-swaps.
+    Get-ChildItem -Path $parent -Filter "$BinName.old.*" -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -Path $_.FullName -Force -ErrorAction SilentlyContinue
+    }
+
+    try {
+        Copy-Item -Path $SourcePath -Destination $DestPath -Force -ErrorAction Stop
+    } catch {
+        # Binary is currently running (e.g. todo-mcp.exe inside an active AI client or
+        # todo-desktop.exe sticky note). Rename aside instead of force-closing any client.
+        $stamp = Get-Date -Format "yyyyMMddHHmmssfff"
+        $aside = "$DestPath.old.$stamp"
+        Move-Item -Path $DestPath -Destination $aside -Force -ErrorAction Stop
+        Copy-Item -Path $SourcePath -Destination $DestPath -Force -ErrorAction Stop
+        if (-not $script:HotSwapped.Contains($BinName)) {
+            $script:HotSwapped.Add($BinName)
+        }
+        Write-Info "Hot-swapped running $BinName safely (previous image moved aside to $(Split-Path -Leaf $aside))"
+    }
+}
+
 function Build-FromRepo([string]$SourceDir) {
     if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
         throw "Go toolchain not found on PATH. Install Go or download prebuilt binaries from https://github.com/$Repo/releases"
     }
 
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+    $stageDir = Join-Path (Split-Path -Parent $BinDir) ".build-stage"
+    if (Test-Path $stageDir) {
+        Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
     Push-Location $SourceDir
     try {
-        Write-Info "Building todo-mcp -> $mcpBin"
-        & go build -o $mcpBin ./cmd/todo-mcp
-        if ($LASTEXITCODE -ne 0) { throw "go build ./cmd/todo-mcp failed with exit code $LASTEXITCODE" }
+        $stageMcp = Join-Path $stageDir "todo-mcp.exe"
+        $stageCli = Join-Path $stageDir "todo-cli.exe"
+        $stageDesktop = Join-Path $stageDir "todo-desktop.exe"
 
-        Write-Info "Building todo-cli -> $cliBin"
-        & go build -o $cliBin ./cmd/todo-cli
+        Write-Info "Building todo-mcp..."
+        & go build -o $stageMcp ./cmd/todo-mcp
+        if ($LASTEXITCODE -ne 0) { throw "go build ./cmd/todo-mcp failed with exit code $LASTEXITCODE" }
+        Install-BinaryHotSwap $stageMcp $mcpBin "todo-mcp.exe"
+
+        Write-Info "Building todo-cli..."
+        & go build -o $stageCli ./cmd/todo-cli
         if ($LASTEXITCODE -ne 0) { throw "go build ./cmd/todo-cli failed with exit code $LASTEXITCODE" }
+        Install-BinaryHotSwap $stageCli $cliBin "todo-cli.exe"
 
         $desktopPkg = Join-Path $SourceDir "cmd\todo-desktop"
         if (Test-Path $desktopPkg) {
             if ((Test-Path (Join-Path $SourceDir "wails.json")) -and (Get-Command wails -ErrorAction SilentlyContinue)) {
-                Write-Info "Building todo-desktop via wails -> $BinDir"
-                & wails build -o $desktopBin
+                Write-Info "Building todo-desktop via wails..."
+                & wails build -o $stageDesktop
                 if ($LASTEXITCODE -ne 0) { throw "wails build failed with exit code $LASTEXITCODE" }
             } else {
                 $frontendDistIndex = Join-Path $SourceDir "frontend\dist\index.html"
@@ -120,13 +171,15 @@ function Build-FromRepo([string]$SourceDir) {
                     throw "pnpm not found on PATH and frontend/dist/index.html is missing."
                 }
 
-                Write-Info "Building todo-desktop -> $desktopBin"
-                & go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -o $desktopBin ./cmd/todo-desktop
+                Write-Info "Building todo-desktop..."
+                & go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -o $stageDesktop ./cmd/todo-desktop
                 if ($LASTEXITCODE -ne 0) { throw "go build ./cmd/todo-desktop failed with exit code $LASTEXITCODE" }
             }
+            Install-BinaryHotSwap $stageDesktop $desktopBin "todo-desktop.exe"
         }
     } finally {
         Pop-Location
+        Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -177,6 +230,8 @@ function Install-FromGitHubRelease {
         if ($actualHash -ne $expectedHash) {
             throw "SHA256 mismatch for ${assetName}: expected $expectedHash, got $actualHash"
         }
+        $script:VerifiedSha256 = $actualHash
+        $script:InstallSource = "github-release"
         Write-Info "SHA256 verified: $actualHash"
 
         $extractDir = Join-Path $stageRoot "extract"
@@ -195,15 +250,7 @@ function Install-FromGitHubRelease {
             $src = Join-Path $extractDir $binName
             if (Test-Path $src) {
                 $dst = Join-Path $BinDir $binName
-                try {
-                    Copy-Item -Path $src -Destination $dst -Force
-                } catch {
-                    if ($binName -eq "todo-desktop.exe") {
-                        Write-Info "Warning: could not overwrite running todo-desktop.exe; close the sticky note and re-run to upgrade."
-                    } else {
-                        throw
-                    }
-                }
+                Install-BinaryHotSwap $src $dst $binName
             }
         }
     } finally {
@@ -229,13 +276,80 @@ function Install-FromGitHubSource {
             & git clone --depth 1 $cloneUrl $cloneDir
         }
         if ($LASTEXITCODE -ne 0) { throw "git clone failed with exit code $LASTEXITCODE" }
+        $script:InstallSource = "github-source"
         Build-FromRepo $cloneDir
     } finally {
         Remove-Item -Path $cloneDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
-if (-not $SkipBuild) {
+function Register-WindowsLaunchers {
+    if ($customHome -or $DryRun -or -not (Test-Path $desktopBin)) {
+        return
+    }
+    try {
+        foreach ($alias in @("todo-desktop.exe", "agent-todo.exe")) {
+            $regKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$alias"
+            New-Item -Path $regKey -Force | Out-Null
+            Set-ItemProperty -Path $regKey -Name "(Default)" -Value $desktopBin
+            Set-ItemProperty -Path $regKey -Name "Path" -Value $BinDir
+        }
+        $startMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+        if (Test-Path $startMenuDir) {
+            $lnkPath = Join-Path $startMenuDir "Agent Todo.lnk"
+            $wsh = New-Object -ComObject WScript.Shell
+            $sc = $wsh.CreateShortcut($lnkPath)
+            $sc.TargetPath = $desktopBin
+            $sc.WorkingDirectory = $BinDir
+            $sc.Description = "Agent Todo — Desktop Todo Sticky Note"
+            $sc.Save()
+        }
+    } catch {
+        Write-Info "Note: skipped optional Start Menu / App Paths registration ($($_.Exception.Message))"
+    }
+}
+
+function Unregister-WindowsLaunchers {
+    if ($customHome -or $DryRun) {
+        return
+    }
+    foreach ($alias in @("todo-desktop.exe", "agent-todo.exe")) {
+        $regKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$alias"
+        if (Test-Path $regKey) {
+            Remove-Item -Path $regKey -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $lnkPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Agent Todo.lnk"
+    if (Test-Path $lnkPath) {
+        Remove-Item -Path $lnkPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Write-InstallManifest([string]$InstalledVersion) {
+    if ($customHome -or $DryRun -or $Uninstall) {
+        return
+    }
+    try {
+        New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+        $manifestObj = [ordered]@{
+            version      = $InstalledVersion
+            repo         = $Repo
+            source       = $script:InstallSource
+            sha256       = $script:VerifiedSha256
+            bin_dir      = $BinDir
+            clients      = $Clients
+            scope        = $Scope
+            hot_swapped  = @($script:HotSwapped)
+            installed_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        }
+        $jsonText = $manifestObj | ConvertTo-Json -Depth 4
+        [System.IO.File]::WriteAllText($manifestPath, $jsonText + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    } catch {
+        Write-Info "Note: could not write install-manifest.json ($($_.Exception.Message))"
+    }
+}
+
+if (-not $Uninstall -and -not $SkipBuild) {
     if ($useGitHub) {
         if ($BuildFromSource) {
             Install-FromGitHubSource
@@ -255,14 +369,13 @@ if (-not $SkipBuild) {
     } else {
         Build-FromRepo $repoRoot
     }
-} elseif ($isLocalRepo) {
+} elseif (-not $Uninstall -and $isLocalRepo) {
     $fallbackBin = Join-Path $repoRoot "bin"
     foreach ($binName in @("todo-cli.exe", "todo-mcp.exe", "todo-desktop.exe")) {
         $dst = Join-Path $BinDir $binName
         $src = Join-Path $fallbackBin $binName
         if ((-not (Test-Path $dst)) -and (Test-Path $src)) {
-            New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-            Copy-Item -Path $src -Destination $dst -Force
+            Install-BinaryHotSwap $src $dst $binName
         }
     }
 }
@@ -270,11 +383,12 @@ if (-not $SkipBuild) {
 if (-not (Test-Path $cliBin)) {
     throw "todo-cli.exe not found at $cliBin"
 }
-if (-not (Test-Path $mcpBin)) {
+if (-not $Uninstall -and -not (Test-Path $mcpBin)) {
     throw "todo-mcp.exe not found at $mcpBin"
 }
 
-if ($AddToPath -and -not $DryRun) {
+$shouldAddToPath = (-not $Uninstall) -and (-not $DryRun) -and (-not $customHome) -and (-not $NoAddToPath) -and ($AddToPath -or $true)
+if ($shouldAddToPath) {
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     $segments = @()
     if (-not [string]::IsNullOrWhiteSpace($userPath)) {
@@ -284,7 +398,7 @@ if ($AddToPath -and -not $DryRun) {
     if (-not $already) {
         $newPath = (($segments + $BinDir) -join ";")
         [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-        Write-Info "Added $BinDir to User PATH (restart terminal to pick up PATH changes)."
+        Write-Info "Added $BinDir to User PATH (new terminals pick up PATH automatically)."
     }
 }
 
@@ -324,10 +438,57 @@ if ($exitCode -ne 0) {
     exit $exitCode
 }
 
-if (-not $Json -and -not $Uninstall -and (Test-Path $desktopBin)) {
-    Write-Info ""
-    Write-Info "Desktop sticky note installed at: $desktopBin"
-    Write-Info "Launch anytime with: Start-Process `"$desktopBin`""
+if ($Uninstall) {
+    Unregister-WindowsLaunchers
+    if (-not $DryRun) {
+        foreach ($binName in @("todo-desktop.exe", "todo-mcp.exe", "todo-cli.exe")) {
+            $p = Join-Path $BinDir $binName
+            if (Test-Path $p) {
+                Remove-Item -Path $p -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if (Test-Path $manifestPath) {
+            Remove-Item -Path $manifestPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if (-not $Json) {
+        Write-Info ""
+        Write-Info "Agent Todo uninstalled cleanly."
+        Write-Info "Your todo database and preferences were preserved at: $dataDir"
+    }
+} else {
+    Register-WindowsLaunchers
+
+    $detectedVersion = ""
+    try {
+        $verJson = (& $cliBin version --json 2>$null | ConvertFrom-Json)
+        if ($verJson -and $verJson.version) {
+            $detectedVersion = [string]$verJson.version
+        }
+    } catch {
+        $detectedVersion = ""
+    }
+    Write-InstallManifest $detectedVersion
+
+    if (-not $Json) {
+        Write-Info ""
+        if ($detectedVersion) {
+            Write-Info "Verified installed version: v$detectedVersion"
+        }
+        Write-Info "Preserved todo store & preferences: $dataDir"
+        if (Test-Path $desktopBin) {
+            Write-Info "Desktop sticky note: $desktopBin (Win+R -> todo-desktop, or Start Menu -> Agent Todo)"
+        }
+        if ($script:HotSwapped.Count -gt 0) {
+            Write-Info "Hot-swapped active binaries without closing your client: $($script:HotSwapped -join ', ')"
+            if ($script:HotSwapped.Contains("todo-desktop.exe")) {
+                Write-Info "  -> Reopen Agent Todo from the system tray (right-click -> Quit, then relaunch) to load the updated UI."
+            }
+            if ($script:HotSwapped.Contains("todo-mcp.exe")) {
+                Write-Info "  -> Restart or reconnect your AI client after finishing your current task to load the updated MCP server."
+            }
+        }
+    }
 }
 
 if (-not $isPiped) {

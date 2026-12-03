@@ -120,6 +120,29 @@ CLI_BIN="${BIN_DIR}/todo-cli"
 MCP_BIN="${BIN_DIR}/todo-mcp"
 DESKTOP_BIN="${BIN_DIR}/todo-desktop"
 
+TARGET_HOME="${HOME_DIR:-$HOME}"
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  DATA_DIR="${TARGET_HOME}/Library/Application Support/AgentTodo"
+else
+  DATA_DIR="${XDG_DATA_HOME:-${TARGET_HOME}/.local/share}/agent-todo"
+fi
+MANIFEST_PATH="${DATA_DIR}/install-manifest.json"
+VERIFIED_SHA256=""
+INSTALL_SOURCE="local-source"
+[[ "$USE_GITHUB" -eq 1 ]] && INSTALL_SOURCE="github-release"
+
+# Atomically swap a binary via a sibling temp file + mv -f so running processes
+# (such as todo-mcp inside an active AI client) never fail with ETXTBSY and are
+# never forcefully terminated.
+install_binary_atomic() {
+  local src="$1"
+  local dst="$2"
+  local tmp="${dst}.new.$$"
+  cp "$src" "$tmp"
+  chmod +x "$tmp"
+  mv -f "$tmp" "$dst"
+}
+
 build_from_repo() {
   local src_dir="$1"
   if ! command -v go >/dev/null 2>&1; then
@@ -127,20 +150,26 @@ build_from_repo() {
     exit 1
   fi
 
+  local stage_dir
+  stage_dir="$(mktemp -d)"
+  trap 'rm -rf "$stage_dir"' RETURN
+
   (
     cd "$src_dir"
     log_info "Building todo-mcp -> ${MCP_BIN}"
-    go build -o "$MCP_BIN" ./cmd/todo-mcp
+    go build -o "${stage_dir}/todo-mcp" ./cmd/todo-mcp
+    install_binary_atomic "${stage_dir}/todo-mcp" "$MCP_BIN"
+
     log_info "Building todo-cli -> ${CLI_BIN}"
-    go build -o "$CLI_BIN" ./cmd/todo-cli
+    go build -o "${stage_dir}/todo-cli" ./cmd/todo-cli
+    install_binary_atomic "${stage_dir}/todo-cli" "$CLI_BIN"
 
     if [[ -d "${src_dir}/cmd/todo-desktop" ]]; then
       if [[ -f "${src_dir}/wails.json" ]] && command -v wails >/dev/null 2>&1; then
         log_info "Building todo-desktop via wails -> ${BIN_DIR}"
         wails build -o "todo-desktop"
         if [[ -f "${src_dir}/build/bin/todo-desktop" ]]; then
-          cp "${src_dir}/build/bin/todo-desktop" "$DESKTOP_BIN"
-          chmod +x "$DESKTOP_BIN"
+          install_binary_atomic "${src_dir}/build/bin/todo-desktop" "$DESKTOP_BIN"
         elif [[ -d "${src_dir}/build/bin/todo-desktop.app" ]]; then
           rm -rf "${BIN_DIR}/todo-desktop.app"
           cp -R "${src_dir}/build/bin/todo-desktop.app" "${BIN_DIR}/todo-desktop.app"
@@ -160,11 +189,11 @@ build_from_repo() {
         log_info "Building todo-desktop -> ${DESKTOP_BIN}"
         if [[ "$(uname -s)" == "Darwin" ]]; then
           CGO_ENABLED=1 CGO_LDFLAGS="${CGO_LDFLAGS:-} -framework UniformTypeIdentifiers" \
-            go build -tags "desktop,production" -o "$DESKTOP_BIN" ./cmd/todo-desktop
+            go build -tags "desktop,production" -o "${stage_dir}/todo-desktop" ./cmd/todo-desktop
         else
-          go build -tags "desktop,production" -o "$DESKTOP_BIN" ./cmd/todo-desktop
+          go build -tags "desktop,production" -o "${stage_dir}/todo-desktop" ./cmd/todo-desktop
         fi
-        chmod +x "$DESKTOP_BIN"
+        install_binary_atomic "${stage_dir}/todo-desktop" "$DESKTOP_BIN"
       fi
     fi
   )
@@ -186,6 +215,7 @@ verify_sha256() {
     echo "error: SHA256 mismatch for $(basename "$file_path"): expected ${expected}, got ${actual}" >&2
     return 1
   fi
+  VERIFIED_SHA256="$actual"
   log_info "SHA256 verified: ${actual}"
 }
 
@@ -243,20 +273,23 @@ install_from_github_release() {
 
   for bin_name in todo-cli todo-mcp todo-desktop; do
     if [[ -f "${tmp_dir}/extract/${bin_name}" ]]; then
-      cp "${tmp_dir}/extract/${bin_name}" "${BIN_DIR}/${bin_name}"
-      chmod +x "${BIN_DIR}/${bin_name}"
+      install_binary_atomic "${tmp_dir}/extract/${bin_name}" "${BIN_DIR}/${bin_name}"
     fi
   done
 
   if [[ "$os_name" == "darwin" && -d "${tmp_dir}/extract/Agent Todo.app" ]]; then
-    local app_target_dir="${HOME_DIR:-$HOME}/Applications"
+    local app_target_dir="${TARGET_HOME}/Applications"
+    local app_stage="${app_target_dir}/.Agent Todo.app.new.$$"
     mkdir -p "$app_target_dir"
+    rm -rf "$app_stage"
+    cp -R "${tmp_dir}/extract/Agent Todo.app" "$app_stage"
+    xattr -dr com.apple.quarantine "$app_stage" 2>/dev/null || true
     rm -rf "${app_target_dir}/Agent Todo.app"
-    cp -R "${tmp_dir}/extract/Agent Todo.app" "${app_target_dir}/Agent Todo.app"
-    xattr -dr com.apple.quarantine "${app_target_dir}/Agent Todo.app" 2>/dev/null || true
+    mv "$app_stage" "${app_target_dir}/Agent Todo.app"
     log_info "Installed macOS app bundle: ${app_target_dir}/Agent Todo.app"
   fi
 
+  INSTALL_SOURCE="github-release"
   return 0
 }
 
@@ -277,10 +310,33 @@ install_from_github_source() {
   else
     git clone --depth 1 "$clone_url" "$tmp_clone"
   fi
+  INSTALL_SOURCE="github-source"
   build_from_repo "$tmp_clone"
 }
 
-if [[ "$SKIP_BUILD" -eq 0 ]]; then
+write_manifest() {
+  local installed_ver="$1"
+  if [[ -n "$HOME_DIR" || "$DRY_RUN" -eq 1 || "$UNINSTALL" -eq 1 ]]; then
+    return 0
+  fi
+  mkdir -p "$DATA_DIR"
+  local ts
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  cat > "$MANIFEST_PATH" <<EOF
+{
+  "version": "${installed_ver}",
+  "repo": "${REPO}",
+  "source": "${INSTALL_SOURCE}",
+  "sha256": "${VERIFIED_SHA256}",
+  "bin_dir": "${BIN_DIR}",
+  "clients": "${CLIENTS}",
+  "scope": "${SCOPE}",
+  "installed_at": "${ts}"
+}
+EOF
+}
+
+if [[ "$UNINSTALL" -eq 0 && "$SKIP_BUILD" -eq 0 ]]; then
   if [[ "$USE_GITHUB" -eq 1 ]]; then
     if [[ "$BUILD_FROM_SOURCE" -eq 1 ]]; then
       install_from_github_source
@@ -296,11 +352,10 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   else
     build_from_repo "$REPO_ROOT"
   fi
-elif [[ "$IS_LOCAL_REPO" -eq 1 ]]; then
+elif [[ "$UNINSTALL" -eq 0 && "$IS_LOCAL_REPO" -eq 1 ]]; then
   for bin_name in todo-cli todo-mcp todo-desktop; do
     if [[ ! -x "${BIN_DIR}/${bin_name}" && -x "${REPO_ROOT}/bin/${bin_name}" ]]; then
-      cp "${REPO_ROOT}/bin/${bin_name}" "${BIN_DIR}/${bin_name}"
-      chmod +x "${BIN_DIR}/${bin_name}"
+      install_binary_atomic "${REPO_ROOT}/bin/${bin_name}" "${BIN_DIR}/${bin_name}"
     fi
   done
 fi
@@ -309,7 +364,7 @@ if [[ ! -x "$CLI_BIN" ]]; then
   echo "error: todo-cli not found or not executable at ${CLI_BIN}" >&2
   exit 1
 fi
-if [[ ! -x "$MCP_BIN" ]]; then
+if [[ "$UNINSTALL" -eq 0 && ! -x "$MCP_BIN" ]]; then
   echo "error: todo-mcp not found or not executable at ${MCP_BIN}" >&2
   exit 1
 fi
@@ -343,14 +398,35 @@ fi
 
 "$CLI_BIN" "${ARGS[@]}"
 
-if [[ "$AS_JSON" -eq 0 && "$UNINSTALL" -eq 0 ]]; then
-  if [[ -d "${HOME_DIR:-$HOME}/Applications/Agent Todo.app" ]]; then
+if [[ "$UNINSTALL" -eq 1 ]]; then
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    rm -f "$DESKTOP_BIN" "$MCP_BIN" "$CLI_BIN" "$MANIFEST_PATH"
+    if [[ -d "${TARGET_HOME}/Applications/Agent Todo.app" ]]; then
+      rm -rf "${TARGET_HOME}/Applications/Agent Todo.app"
+    fi
+  fi
+  if [[ "$AS_JSON" -eq 0 ]]; then
     log_info ""
-    log_info "Desktop sticky note installed at: ${HOME_DIR:-$HOME}/Applications/Agent Todo.app"
-    log_info "Launch anytime with: open \"${HOME_DIR:-$HOME}/Applications/Agent Todo.app\""
-  elif [[ -x "$DESKTOP_BIN" ]]; then
+    log_info "Agent Todo uninstalled cleanly."
+    log_info "Your todo database and preferences were preserved at: ${DATA_DIR}"
+  fi
+else
+  DETECTED_VER="$("$CLI_BIN" version 2>/dev/null | head -n1 | sed -E 's/.*v([0-9]+\.[0-9]+\.[0-9]+[^ ]*).*/\1/' || true)"
+  write_manifest "$DETECTED_VER"
+
+  if [[ "$AS_JSON" -eq 0 ]]; then
     log_info ""
-    log_info "Desktop sticky note installed at: ${DESKTOP_BIN}"
-    log_info "Launch anytime with: \"${DESKTOP_BIN}\" &"
+    if [[ -n "$DETECTED_VER" ]]; then
+      log_info "Verified installed version: v${DETECTED_VER}"
+    fi
+    log_info "Preserved todo store & preferences: ${DATA_DIR}"
+    if [[ -d "${TARGET_HOME}/Applications/Agent Todo.app" ]]; then
+      log_info "Desktop sticky note installed at: ${TARGET_HOME}/Applications/Agent Todo.app"
+      log_info "Launch anytime with: open \"${TARGET_HOME}/Applications/Agent Todo.app\""
+    elif [[ -x "$DESKTOP_BIN" ]]; then
+      log_info "Desktop sticky note installed at: ${DESKTOP_BIN}"
+      log_info "Launch anytime with: \"${DESKTOP_BIN}\" &"
+    fi
+    log_info "Note: Hooks take effect immediately; reopen Agent Todo / AI client after your current task to load updated UI/MCP."
   fi
 fi

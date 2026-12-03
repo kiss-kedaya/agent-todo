@@ -7,34 +7,38 @@ description: Manage per-project multi-agent Todos via MCP and non-blocking pre-r
 
 Cross-platform, local-first project Todo system for multi-agent workflows (<https://github.com/kiss-kedaya/agent-todo>). All AI clients share a single per-machine SQLite WAL store keyed by canonical project root (git top-level directory or normalized directory path), with immutable `created_by`, strict `owner_agent` ownership guards, and optimistic `version` concurrency control.
 
-## 1. One-Sentence Installation & Configuration (Direct from GitHub)
+## 1. One-Sentence Installation & Overwrite-Upgrade (Direct from GitHub)
 
-When a user asks to install or configure `project-todo` from GitHub (`https://github.com/kiss-kedaya/agent-todo`) for their AI tools:
+When a user asks to install or overwrite-upgrade `project-todo` / **Agent Todo** from GitHub (`https://github.com/kiss-kedaya/agent-todo`) for their AI tools:
 
-1. **Run the GitHub one-line installer for the user's OS** (downloads SHA256-verified prebuilt binaries from GitHub Releases without requiring Go/Node; automatically falls back to cloning and building from source if needed; non-destructively merges configs for all 5 AI clients):
+1. **Read `docs/INSTALL_AGENT.md` and observe zero-disruption boundaries**:
+   - **Never force-close** the user's active AI client or running desktop sticky note; the unified installer automatically hot-swaps running Windows binaries (rename-aside) and atomically replaces binaries on macOS/Linux.
+   - **Preserve all user data**: `todos.db`, agent remarks, `desktop-prefs.json`, and all unrelated client plugins, accounts, MCP servers, hooks, and chat history stay completely intact.
+2. **Run the GitHub unified installer / overwrite-upgrader for the user's OS** (downloads SHA256-verified prebuilt binaries from GitHub Releases without requiring Go/Node; falls back to source build if needed; non-destructively merges configs for all 5 AI clients):
    - **Windows (PowerShell)**:
      ```powershell
-     irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.ps1 | iex
+     irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install.ps1 | iex
      ```
      For user + current project scope (also writes `<project>\.cursor\rules\project-todo.mdc`):
      ```powershell
-     $env:AGENT_TODO_SCOPE="both"; $env:AGENT_TODO_PROJECT="."; irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.ps1 | iex
+     $env:AGENT_TODO_SCOPE="both"; $env:AGENT_TODO_PROJECT="."; irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install.ps1 | iex
      ```
    - **macOS / Linux (Bash)**:
      ```bash
-     curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash
+     curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install.sh | bash
      ```
      For user + current project scope:
      ```bash
-     curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash -s -- --scope both --project .
+     curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install.sh | bash -s -- --scope both --project .
      ```
-   - Useful environment overrides for piped runs: `AGENT_TODO_VERSION` (e.g. `v0.1.1` or `latest`), `AGENT_TODO_CLIENTS` (`all` or comma-separated), `AGENT_TODO_SCOPE` (`user|project|both`), `AGENT_TODO_PROJECT`, `AGENT_TODO_BIN_DIR`, `AGENT_TODO_DRY_RUN=1`, `AGENT_TODO_UNINSTALL=1`, `AGENT_TODO_ADD_TO_PATH=1`.
+   - Useful environment overrides for piped runs: `AGENT_TODO_VERSION` (e.g. `v0.1.7` or `latest`), `AGENT_TODO_CLIENTS` (`all` or comma-separated), `AGENT_TODO_SCOPE` (`user|project|both`), `AGENT_TODO_PROJECT`, `AGENT_TODO_BIN_DIR`, `AGENT_TODO_DRY_RUN=1`, `AGENT_TODO_UNINSTALL=1`.
 
-2. **From a local git checkout** (alternative when already inside the repo):
-   - Windows: `powershell -ExecutionPolicy Bypass -File ./scripts/install.ps1` (or `-FromGitHub` to pull release binaries)
-   - macOS / Linux: `./scripts/install.sh` (or `--from-github`)
+3. **From a local git checkout** (alternative when already inside the repo):
+   - Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -FromGitHub` (or omit `-FromGitHub` to build from local source)
+   - macOS / Linux: `sh ./install.sh --from-github` (or omit `--from-github` to build from local source)
+   - Safe uninstall (preserves `todos.db`): `.\uninstall.ps1` (Windows) or `sh ./uninstall.sh` (macOS / Linux).
 
-3. **Direct `todo-cli install` invocation** (if `todo-cli` and `todo-mcp` are already installed):
+4. **Direct `todo-cli install` invocation** (if `todo-cli` and `todo-mcp` are already installed):
    ```bash
    todo-cli install --clients all --scope user
    ```
@@ -45,10 +49,11 @@ When a user asks to install or configure `project-todo` from GitHub (`https://gi
    - `--uninstall` (remove only `project-todo` MCP, hook, skill, and `.mdc` entries while preserving all unrelated configs)
    - `--json` (machine-readable summary)
 
-4. **Post-install verification**:
-   - Confirm `todo-cli install --dry-run --json` reports `unchanged` (idempotent).
-   - Tell the user where the desktop sticky note was installed (`%LOCALAPPDATA%\AgentTodo\bin\todo-desktop.exe` on Windows, `~/Applications/Agent Todo.app` or `~/.local/bin/todo-desktop` on macOS).
-   - For **Codex**, inform the user to approve the newly added `UserPromptSubmit` hook once via `/hooks` in Codex (Codex skips unapproved hooks until trusted in `[hooks.state]`).
+5. **Post-install / post-upgrade verification & restart reminder**:
+   - Run `todo-cli version --json` to verify the exact installed version and `install-manifest.json`.
+   - Confirm `todo-cli install --clients all --scope user --dry-run --json` reports `unchanged` across all entries (idempotent).
+   - Tell the user the verified version and what needs a restart: Hooks & Skills take effect immediately; reopen the desktop sticky note (from system tray) for updated UI; restart/reconnect the AI client after finishing the current task if `todo-mcp` was hot-swapped.
+   - For **Codex**, remind the user to approve the newly added `UserPromptSubmit` hook once via `/hooks` in Codex (Codex skips unapproved hooks until trusted in `[hooks.state]`).
 
 ## 2. Multi-Agent Anti-Mixup & Immediate Capture Workflow
 

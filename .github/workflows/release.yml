@@ -69,11 +69,12 @@ jobs:
           $env:GOOS = "windows"
           $env:GOARCH = "amd64"
           $env:CGO_ENABLED = "0"
-          go build -trimpath -ldflags "-w -s" -o (Join-Path $stage "todo-mcp.exe") ./cmd/todo-mcp
-          go build -trimpath -ldflags "-w -s" -o (Join-Path $stage "todo-cli.exe") ./cmd/todo-cli
-          go build -trimpath -tags "desktop,production" -ldflags "-w -s -H windowsgui -X main.AppVersion=$version" -o (Join-Path $stage "todo-desktop.exe") ./cmd/todo-desktop
+          $verFlag = "-X github.com/kedaya/todo/internal/core.Version=$version"
+          go build -trimpath -ldflags "-w -s $verFlag" -o (Join-Path $stage "todo-mcp.exe") ./cmd/todo-mcp
+          go build -trimpath -ldflags "-w -s $verFlag" -o (Join-Path $stage "todo-cli.exe") ./cmd/todo-cli
+          go build -trimpath -tags "desktop,production" -ldflags "-w -s -H windowsgui $verFlag -X main.AppVersion=$version" -o (Join-Path $stage "todo-desktop.exe") ./cmd/todo-desktop
 
-          & (Join-Path $stage "todo-cli.exe") --help | Out-Null
+          & (Join-Path $stage "todo-cli.exe") version | Out-Null
 
           $zipPath = Join-Path $outDir "agent-todo-windows-amd64.zip"
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -Force
@@ -144,16 +145,16 @@ jobs:
             mkdir -p "$stage/Agent Todo.app/Contents/MacOS"
 
             CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
-              go build -trimpath -ldflags "-w -s" -o "$stage/todo-mcp" ./cmd/todo-mcp
+              go build -trimpath -ldflags "-w -s -X github.com/kedaya/todo/internal/core.Version=${VERSION}" -o "$stage/todo-mcp" ./cmd/todo-mcp
             CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
-              go build -trimpath -ldflags "-w -s" -o "$stage/todo-cli" ./cmd/todo-cli
+              go build -trimpath -ldflags "-w -s -X github.com/kedaya/todo/internal/core.Version=${VERSION}" -o "$stage/todo-cli" ./cmd/todo-cli
 
             CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" \
               MACOSX_DEPLOYMENT_TARGET=11.0 \
               CGO_CFLAGS="-arch ${c_arch}" \
               CGO_LDFLAGS="-arch ${c_arch} -framework UniformTypeIdentifiers" \
               go build -trimpath -tags "desktop,production" \
-                -ldflags "-w -s -X main.AppVersion=${VERSION}" \
+                -ldflags "-w -s -X github.com/kedaya/todo/internal/core.Version=${VERSION} -X main.AppVersion=${VERSION}" \
                 -o "$stage/todo-desktop" ./cmd/todo-desktop
 
             cp "$stage/todo-desktop" "$stage/Agent Todo.app/Contents/MacOS/todo-desktop"
@@ -240,27 +241,30 @@ jobs:
           printf '%s\n' \
             '## Agent Todo — 跨平台极简桌面 Todo 便签 + MCP / Skills / 回复前 Hooks' \
             '' \
-            '### 一句话让 AI 从 GitHub 自动安装配置' \
+            '### 一句话让 AI 从 GitHub 自动安装 / 覆盖升级' \
             '' \
             '直接复制发给 **Claude Code / Codex / Gemini CLI / Antigravity / Cursor**：' \
             '' \
-            '> 请从 GitHub 安装并配置 https://github.com/kiss-kedaya/agent-todo ：阅读 https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/skills/project-todo/SKILL.md ，按当前系统运行对应的 GitHub 一键安装脚本，帮我配好桌面 Todo 小便签、MCP、Skill 和回复前 Hook（不要破坏我已有的配置）。' \
+            '- **首次安装**：' \
+            '  > 请帮我安装并配置 Agent Todo：https://github.com/kiss-kedaya/agent-todo 。先阅读 README 和 docs/INSTALL_AGENT.md，使用项目统一安装器拉取最新 Release（自动 SHA256 校验），帮我配好桌面便签、MCP、Skill 和回复前 Hook；保留我已有的其他配置、插件、多账号和聊天记录，不要强制退出当前客户端。安装后核对版本号并告诉我结果，需要重启时最后提醒我。' \
+            '- **覆盖升级到最新版本（保留全部待办、备注与设置）**：' \
+            '  > 请帮我覆盖升级 Agent Todo 到最新版本：https://github.com/kiss-kedaya/agent-todo 。先阅读 README 和 docs/INSTALL_AGENT.md，使用项目统一安装器覆盖安装，保留已有待办数据库、Agent 备注、窗口偏好和其他客户端配置，不要强制退出当前客户端；安装后核对版本号并提醒我重启。' \
             '' \
-            '### 终端一行安装（免装 Go / Node，自动 SHA256 校验）' \
+            '### 终端一行安装 / 覆盖升级（免装 Go / Node，自动 SHA256 校验）' \
             '' \
             '- **Windows (PowerShell)**:' \
             '  ```powershell' \
-            '  irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.ps1 | iex' \
+            '  irm https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install.ps1 | iex' \
             '  ```' \
             '- **macOS (Terminal)**:' \
             '  ```bash' \
-            '  curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/scripts/install.sh | bash' \
+            '  curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install.sh | bash' \
             '  ```' \
             '' \
             '### 本版亮点 / Highlights' \
-            '- **根治 Agent 标识泛滥 & 按项目隔离**：Hook 改为纯只读（不再把旁路会话、子代理和无工作区后台任务被动写进 `agents` 表），只有真正创建/认领/更新过待办的 Agent 才入表；桌面端「Agent 备注」严格按当前项目过滤，并支持一键删除冗余记录及 CLI `todo-cli agents --prune` 清理。' \
-            '- **彻底锁死 Antigravity 单轮只触发 1 次**：优先按 `invocationNum > 0` 无条件拦截工具调用循环中的重复 `PreInvocation`（修复因 `initialNumSteps` 随步骤递增绕过去重的问题），同时空工作区内部任务直接静默跳过。' \
-            '- **卡片防误触状态下拉框 + 复制 ID + 即刻落 Todo**：保留 `v0.1.5` 卡片左下角状态/归属下拉菜单、一键复制任务 ID、Agent 备注全链路展示以及收到/确认需求即刻落 Todo 规范。' \
+            '- **Agent 专用安装/覆盖升级指南 (`docs/INSTALL_AGENT.md`)**：参照最佳实践提供专给 AI Agent 执行的安装、覆盖升级、版本核对与安全卸载手册，提供一键复制提示词，严守「不强退当前客户端、保留全部待办数据库与第三方配置」红线。' \
+            '- **统一安装器零报错热替换**：Windows `install.ps1` 对运行中的 `todo-mcp.exe` / `todo-desktop.exe` 采用时间戳 rename-aside 热替换并自动注册 `App Paths` 与开始菜单快捷方式；macOS/Linux `install.sh` 采用原子 inode 替换防 `ETXTBSY`，根目录同步提供 `install/uninstall.{ps1,sh}`。' \
+            '- **三端统一版本号 & `install-manifest.json`**：`todo-cli version [--json]` 与 `todo-mcp --version` 全面接入统一版本与安装清单，方便 AI Agent 安装或升级后一键核对版本。' \
             '' \
             '### Prebuilt Assets' \
             '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \

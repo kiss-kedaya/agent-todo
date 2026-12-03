@@ -8,14 +8,22 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/kedaya/todo/internal/core"
 	mcpserver "github.com/kedaya/todo/internal/mcp"
 	"github.com/kedaya/todo/internal/store"
 )
 
 func main() {
 	var dbPath string
+	var showVersion bool
 	flag.StringVar(&dbPath, "db", "", "Path to SQLite todo database (defaults to TODO_DB_PATH or OS app data dir)")
+	flag.BoolVar(&showVersion, "version", false, "Print version and exit")
 	flag.Parse()
+
+	if showVersion {
+		fmt.Printf("todo-mcp v%s\n", core.Version)
+		return
+	}
 
 	st, err := store.Open(dbPath)
 	if err != nil {

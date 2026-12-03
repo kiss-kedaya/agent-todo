@@ -6,11 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/kedaya/todo/internal/core"
 	"github.com/kedaya/todo/internal/hooks"
 	"github.com/kedaya/todo/internal/installer"
+	"github.com/kedaya/todo/internal/platform"
 	"github.com/kedaya/todo/internal/store"
 )
 
@@ -55,6 +58,8 @@ func main() {
 		return
 	case "install":
 		err = runInstall(ctx, args)
+	case "version", "-v", "--version":
+		err = runVersion(args)
 	case "-h", "--help", "help":
 		printUsage()
 		return
@@ -87,7 +92,8 @@ Commands:
   agent-delete  Delete an agent profile entry
   events        List audit events for a todo
   hook       Run pre-response AI client hook (always exits 0)
-  install    Install or uninstall MCP, Hooks, and Skills for AI clients`)
+  install       Install or uninstall MCP, Hooks, and Skills for AI clients
+  version       Print Agent Todo version and installation metadata`)
 }
 
 func runHook(ctx context.Context, args []string) {
@@ -760,6 +766,56 @@ func runInstall(ctx context.Context, args []string) error {
 	}
 	for _, note := range res.Notes {
 		fmt.Printf("  note: %s\n", note)
+	}
+	return nil
+}
+
+func runVersion(args []string) error {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	var asJSON bool
+	fs.BoolVar(&asJSON, "json", false, "Output JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	exePath, _ := os.Executable()
+	dbPath, _ := platform.DefaultDBPath()
+	manifestPath := ""
+	var manifest map[string]any
+	if dbPath != "" {
+		candidate := filepath.Join(filepath.Dir(dbPath), "install-manifest.json")
+		if raw, err := os.ReadFile(candidate); err == nil {
+			manifestPath = candidate
+			_ = json.Unmarshal(raw, &manifest)
+		}
+	}
+
+	if asJSON {
+		out := map[string]any{
+			"version":  core.Version,
+			"os":       runtime.GOOS,
+			"arch":     runtime.GOARCH,
+			"bin_path": exePath,
+			"db_path":  dbPath,
+		}
+		if manifestPath != "" {
+			out["manifest_path"] = manifestPath
+		}
+		if manifest != nil {
+			out["manifest"] = manifest
+		}
+		return printJSON(out)
+	}
+
+	fmt.Printf("Agent Todo v%s (%s/%s)\n", core.Version, runtime.GOOS, runtime.GOARCH)
+	if exePath != "" {
+		fmt.Printf("  binary: %s\n", exePath)
+	}
+	if dbPath != "" {
+		fmt.Printf("  store:  %s\n", dbPath)
+	}
+	if manifestPath != "" {
+		fmt.Printf("  manifest: %s\n", manifestPath)
 	}
 	return nil
 }
