@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   RefreshCw,
+  RotateCw,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ interface UpdatePopoverProps {
   onClose: () => void;
   onCheck: () => void;
   onApply: () => void;
+  onRestart: () => void;
   onOpenRelease: (url: string) => void;
 }
 
@@ -33,6 +35,7 @@ export const UpdatePopover: React.FC<UpdatePopoverProps> = ({
   onClose,
   onCheck,
   onApply,
+  onRestart,
   onOpenRelease,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -222,34 +225,51 @@ export const UpdatePopover: React.FC<UpdatePopoverProps> = ({
         )}
 
         <div className="flex items-center justify-between gap-1.5 pt-0.5">
-          <button
-            type="button"
-            disabled={checking || applying}
-            onClick={onCheck}
-            className="hover-surface pressable inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-medium disabled:opacity-50"
-            style={{
-              borderColor: 'var(--paper-border)',
-              color: 'var(--paper-ink-muted)',
-            }}
-          >
-            <RefreshCw
-              className={`h-3 w-3 ${checking ? 'animate-spin' : ''}`}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-            <span>重新检测</span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={checking || applying}
+              onClick={onCheck}
+              className="hover-surface pressable flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] leading-none font-medium whitespace-nowrap disabled:opacity-50"
+              style={{
+                borderColor: 'var(--paper-border)',
+                color: 'var(--paper-ink-muted)',
+              }}
+            >
+              <RefreshCw
+                className={`h-3 w-3 shrink-0 ${checking ? 'animate-spin' : ''}`}
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              <span>重新检测</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={applying}
+              onClick={onRestart}
+              title="保存位置并重启 Agent Todo（热更新后可立即加载新版本）"
+              className="hover-surface pressable flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] leading-none font-medium whitespace-nowrap disabled:opacity-50"
+              style={{
+                borderColor: 'var(--paper-border)',
+                color: 'var(--paper-ink-muted)',
+              }}
+            >
+              <RotateCw className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
+              <span>重启</span>
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={() => onOpenRelease(releaseUrl)}
-            className="hover-surface pressable inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-medium"
+            className="hover-surface pressable flex h-6 items-center gap-1 rounded-md border px-2 text-[10.5px] leading-none font-medium whitespace-nowrap"
             style={{
               borderColor: 'var(--paper-border)',
               color: 'var(--paper-ink-muted)',
             }}
           >
-            <span>GitHub Releases</span>
+            <span>Releases</span>
             <ExternalLink className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>

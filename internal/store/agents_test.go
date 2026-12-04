@@ -2,15 +2,32 @@ package store_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/kedaya/todo/internal/store"
 )
 
+func newAgentTestTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		for i := 0; i < 25; i++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		_ = os.RemoveAll(dir)
+	})
+	return dir
+}
+
 func TestStoreAgentAutoRegistrationAndRemarks(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "todos.db")
+	dbPath := filepath.Join(newAgentTestTempDir(t), "todos.db")
 	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)

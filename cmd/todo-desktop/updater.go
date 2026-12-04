@@ -154,7 +154,7 @@ func (a *App) OpenReleaseURL(rawURL string) error {
 	return nil
 }
 
-// CleanupStaleUpdateFiles removes *.old binaries and leftover staging folders from prior updates.
+// CleanupStaleUpdateFiles removes *.old / *.old.* binaries and leftover staging folders from prior updates.
 func CleanupStaleUpdateFiles(exePath string) {
 	if strings.TrimSpace(exePath) == "" {
 		var err error
@@ -165,16 +165,55 @@ func CleanupStaleUpdateFiles(exePath string) {
 	}
 	dir := filepath.Dir(exePath)
 	_ = os.RemoveAll(filepath.Join(dir, ".update-stage"))
-	for _, name := range []string{
+	for _, pattern := range []string{
 		"todo-desktop.exe.old",
+		"todo-desktop.exe.old.*",
 		"todo-cli.exe.old",
+		"todo-cli.exe.old.*",
 		"todo-mcp.exe.old",
+		"todo-mcp.exe.old.*",
 		"todo-desktop.old",
+		"todo-desktop.old.*",
 		"todo-cli.old",
+		"todo-cli.old.*",
 		"todo-mcp.old",
+		"todo-mcp.old.*",
 	} {
-		_ = os.Remove(filepath.Join(dir, name))
+		matches, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			continue
+		}
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
 	}
+}
+
+// resolveRestartExecutable maps a hot-swapped running binary (e.g.,
+// todo-desktop.exe.old.20261204123345) back to the canonical sibling binary
+// (todo-desktop.exe) if present so restarting boots the newly installed version.
+func resolveRestartExecutable(currentExe string) string {
+	cleaned := strings.TrimSpace(currentExe)
+	if cleaned == "" {
+		return ""
+	}
+	dir := filepath.Dir(cleaned)
+	base := filepath.Base(cleaned)
+	lower := strings.ToLower(base)
+	for _, marker := range []string{".exe.old", ".old"} {
+		if idx := strings.Index(lower, marker); idx > 0 {
+			canonicalBase := base[:idx]
+			if marker == ".exe.old" {
+				canonicalBase += ".exe"
+			}
+			candidate := filepath.Join(dir, canonicalBase)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				return candidate
+			}
+			break
+		}
+	}
+	return cleaned
 }
 
 func checkForUpdatesWithConfig(ctx context.Context, cfg updaterConfig) (UpdateInfo, error) {
@@ -365,7 +404,7 @@ func applyUpdateWithConfig(ctx context.Context, cfg updaterConfig) (UpdateApplyR
 	}
 	updated = append(updated, filepath.Base(exePath))
 
-	// Update macOS .app Info.plist version when running inside an app bundle.
+	// Update macOS .app Info.plist & AppIcon.icns when running inside an app bundle.
 	if cfg.goos == "darwin" && strings.EqualFold(filepath.Base(exeDir), "MacOS") {
 		contentsDir := filepath.Dir(exeDir)
 		extractedPlist := filepath.Join(extractDir, "Agent Todo.app", "Contents", "Info.plist")
@@ -373,6 +412,13 @@ func applyUpdateWithConfig(ctx context.Context, cfg updaterConfig) (UpdateApplyR
 		if _, statErr := os.Stat(extractedPlist); statErr == nil {
 			if _, targetErr := os.Stat(targetPlist); targetErr == nil {
 				_ = copyFileAtomic(extractedPlist, targetPlist, 0o644)
+			}
+		}
+		extractedIcns := filepath.Join(extractDir, "Agent Todo.app", "Contents", "Resources", "AppIcon.icns")
+		if _, statErr := os.Stat(extractedIcns); statErr == nil {
+			targetResDir := filepath.Join(contentsDir, "Resources")
+			if mkErr := os.MkdirAll(targetResDir, 0o755); mkErr == nil {
+				_ = copyFileAtomic(extractedIcns, filepath.Join(targetResDir, "AppIcon.icns"), 0o644)
 			}
 		}
 	}

@@ -189,6 +189,11 @@ todo-cli install --clients all --scope user --uninstall
 
 ## Changelog
 
+### v0.1.9
+- **One-Click Restart from Tray & Window**: Added "重新启动 Agent Todo" in both Windows & macOS system tray menus and the in-app update popover—automatically resolving hot-swapped `.old.*` binaries back to the newly installed executable and cleaning up stale `.old.*` files.
+- **Native Multi-DPI Brand Icons (Windows PE + Taskbar + Tray + macOS `.icns`)**: Embedded Windows x64 PE `RT_GROUP_ICON` (ID=3 for Wails, Explorer, Taskbar & Start Menu), fixed DPI-matched tray/window icons and AND mask initialization, and bundled `AppIcon.icns` in macOS `Agent Todo.app`.
+- **Pixel-Aligned Card Action Row**: Fixed inline baseline offset on the bottom-left status dropdown wrapper so status selector, Copy ID, and right-side action buttons align identically on one row.
+
 ### v0.1.8
 - **Desktop Add-Project Picker & Cross-Project Todo Move**: Added native folder picker and manual path entry in the desktop project selector footer (persisted in `desktop-prefs.json`); added "Move to another project" in the card status menu alongside audited `todo-cli move` (relocates todo + audit events + owner's project association atomically).
 - **Cross-Project Recall for Own Claimed Todos**: Pre-response hooks now recall incomplete todos owned by THIS agent even when filed under another project (annotated with `[project: <name>]`), while keeping other agents' items and other projects' unclaimed todos strictly hidden.

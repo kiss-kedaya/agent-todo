@@ -207,13 +207,24 @@ func (a *App) Startup(ctx context.Context) {
 			go a.refreshTrayTooltip()
 		}
 
-		// Ensure the sticky note surfaces clearly on initial launch.
+		// Ensure the sticky note surfaces clearly on initial launch and applies
+		// its branded Taskbar/Alt+Tab icon once the HWND is visible.
 		go func() {
 			time.Sleep(120 * time.Millisecond)
+			a.refreshWindowIcon()
 			bringWindowToFront(windowTitle)
 		}()
 	}
 	a.startWatcher(ctx)
+}
+
+func (a *App) refreshWindowIcon() {
+	a.mu.Lock()
+	tc := a.tray
+	a.mu.Unlock()
+	if tc != nil {
+		tc.RefreshWindowIcon()
+	}
 }
 
 func (a *App) stopTray() {
@@ -289,6 +300,7 @@ func (a *App) ShowAndFocus() {
 	} else {
 		runtime.WindowSetAlwaysOnTop(ctx, true)
 	}
+	a.refreshWindowIcon()
 	bringWindowToFront(windowTitle)
 	if prefs.Opacity < 0.999 {
 		_ = setWindowOpacity(windowTitle, prefs.Opacity)
@@ -316,7 +328,7 @@ func (a *App) HideToTray() {
 	a.windowHidden.Store(true)
 	runtime.WindowHide(ctx)
 	if tc != nil && a.trayNotified.CompareAndSwap(false, true) {
-		tc.ShowBalloon("Agent Todo 已缩小到右下角托盘", "单击托盘图标或再次双击软件即可弹出，右键托盘可彻底退出。")
+		tc.ShowBalloon("Agent Todo 已缩小到右下角托盘", "单击托盘图标或再次双击软件即可弹出，右键托盘可重启或彻底退出。")
 	}
 }
 
@@ -364,6 +376,42 @@ func (a *App) ShowAndCheckUpdates() {
 	if hasWailsEvents(ctx) {
 		runtime.EventsEmit(ctx, "tray:check-update", true)
 	}
+}
+
+// RestartApp spawns a fresh instance of Agent Todo (resolving back to the
+// canonical executable if the running binary was hot-swapped aside) with
+// --wait-pid so the new window surfaces smoothly once this process exits.
+func (a *App) RestartApp() error {
+	exePath, err := os.Executable()
+	if err != nil || strings.TrimSpace(exePath) == "" {
+		return fmt.Errorf("无法定位当前可执行文件路径: %w", err)
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(exePath); evalErr == nil && resolved != "" {
+		exePath = resolved
+	}
+	targetExe := resolveRestartExecutable(exePath)
+	relaunchArgs := buildRelaunchArgs(os.Args[1:], os.Getpid())
+	if err := spawnRelaunch(targetExe, relaunchArgs); err != nil {
+		return fmt.Errorf("启动新实例失败: %w", err)
+	}
+
+	a.quitting.Store(true)
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+
+	if hasWailsFrontend(ctx) {
+		go func() {
+			time.Sleep(120 * time.Millisecond)
+			_, _ = a.SaveWindowBounds()
+			a.stopTray()
+			runtime.Quit(ctx)
+		}()
+	} else {
+		_, _ = a.SaveWindowBounds()
+		a.stopTray()
+	}
+	return nil
 }
 
 // QuitApp removes the system tray icon, persists window bounds, and exits cleanly.

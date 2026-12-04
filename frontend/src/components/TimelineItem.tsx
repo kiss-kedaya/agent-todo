@@ -619,10 +619,10 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
         </div>
 
         {/* Bottom Strip: Anti-Misclick Status Dropdown + Copy ID + Right Utilities */}
-        <div className="mt-1.5 flex min-h-[24px] items-center justify-between gap-1.5">
-          <div className="flex flex-wrap items-center gap-1">
+        <div className="mt-1.5 flex h-6 items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1">
             {/* Anti-misclick Status Dropdown */}
-            <div ref={statusMenuRef} className="no-drag relative">
+            <div ref={statusMenuRef} className="no-drag relative flex shrink-0 items-center">
               <button
                 type="button"
                 disabled={busy}
@@ -631,7 +631,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 aria-expanded={statusMenuOpen}
                 aria-label={`设置待办状态（当前：${statusBadge.label}）`}
                 title="点击展开菜单自由切换状态或归属（防误触）"
-                className="hover-surface pressable inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium disabled:opacity-50"
+                className="hover-surface pressable flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10.5px] leading-none font-medium whitespace-nowrap disabled:opacity-50"
                 style={{
                   borderColor: statusMenuOpen
                     ? 'var(--paper-accent)'
@@ -810,7 +810,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               onClick={handleCopyIdClick}
               title={`复制任务 ID：${todo.id}（粘贴发给任意 Agent 即可让其认领接手）`}
               aria-label={`复制任务 ID ${todo.id}`}
-              className="hover-surface pressable no-drag font-mono-tabular inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-medium"
+              className="hover-surface pressable no-drag font-mono-tabular flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] leading-none font-medium whitespace-nowrap"
               style={{
                 borderColor: copiedId ? 'var(--paper-done)' : 'var(--paper-border-strong)',
                 backgroundColor: copiedId ? 'var(--paper-done-soft)' : 'var(--paper-bg)',
@@ -831,13 +831,13 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
             </button>
           </div>
 
-          <div className="card-actions-reveal flex shrink-0 items-center gap-0.5">
+          <div className="card-actions-reveal flex h-6 shrink-0 items-center gap-0.5">
             <button
               type="button"
               onClick={handleCopyTextClick}
               title="复制单条待办文本"
               aria-label="复制单条待办文本"
-              className="hover-surface pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md"
+              className="hover-surface pressable-icon no-drag flex h-6 w-6 items-center justify-center rounded-md leading-none"
               style={{ color: copiedText ? 'var(--paper-done)' : 'var(--paper-ink-muted)' }}
             >
               {copiedText ? (
@@ -858,7 +858,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                 }}
                 title="编辑待办"
                 aria-label="编辑待办"
-                className="hover-surface pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md disabled:opacity-40"
+                className="hover-surface pressable-icon no-drag flex h-6 w-6 items-center justify-center rounded-md leading-none disabled:opacity-40"
                 style={{ color: 'var(--paper-ink-muted)' }}
               >
                 <Pencil className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
@@ -870,15 +870,15 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
               onClick={() => void handleToggleEvents()}
               title="查看操作审计记录"
               aria-label="查看操作审计记录"
-              className="hover-surface pressable no-drag inline-flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] font-medium"
+              className="hover-surface pressable no-drag flex h-6 items-center gap-0.5 rounded-md px-1 text-[10px] leading-none font-medium whitespace-nowrap"
               style={{ color: eventsOpen ? 'var(--paper-accent)' : 'var(--paper-ink-faint)' }}
             >
-              <History className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              <History className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
               <span className="font-mono-tabular">v{todo.version}</span>
               {eventsOpen ? (
-                <ChevronUp className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
+                <ChevronUp className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
               ) : (
-                <ChevronDown className="h-2.5 w-2.5" strokeWidth={2} aria-hidden="true" />
+                <ChevronDown className="h-2.5 w-2.5 shrink-0" strokeWidth={2} aria-hidden="true" />
               )}
             </button>
 
@@ -892,7 +892,7 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                   : '删除待办（支持 4.5 秒内撤销）'
               }
               aria-label="删除待办"
-              className="hover-danger pressable-icon no-drag inline-flex h-6 w-6 items-center justify-center rounded-md disabled:cursor-not-allowed disabled:opacity-35"
+              className="hover-danger pressable-icon no-drag flex h-6 w-6 items-center justify-center rounded-md leading-none disabled:cursor-not-allowed disabled:opacity-35"
               style={{ color: 'var(--paper-danger)' }}
             >
               <Trash2 className="h-3 w-3" strokeWidth={2} aria-hidden="true" />

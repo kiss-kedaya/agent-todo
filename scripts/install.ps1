@@ -301,6 +301,7 @@ function Register-WindowsLaunchers {
             $sc = $wsh.CreateShortcut($lnkPath)
             $sc.TargetPath = $desktopBin
             $sc.WorkingDirectory = $BinDir
+            $sc.IconLocation = "$desktopBin,0"
             $sc.Description = "Agent Todo — Desktop Todo Sticky Note"
             $sc.Save()
         }

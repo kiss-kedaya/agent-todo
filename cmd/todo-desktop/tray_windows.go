@@ -21,6 +21,15 @@ const (
 	wmSetIcon    = 0x0080
 	iconSmall    = 0
 	iconBig      = 1
+	imageIcon    = 1
+	lrDefaultClr = 0x0000
+	smCxIcon     = 11
+	smCyIcon     = 12
+	smCxSmIcon   = 49
+	smCySmIcon   = 50
+	gclpHIcon    = -14
+	gclpHIconSm  = -34
+	appIconResID = 3
 	wmLButtonUp  = 0x0202
 	wmLButtonDbl = 0x0203
 	wmRButtonUp  = 0x0205
@@ -50,6 +59,7 @@ const (
 	trayMenuCheckUpdate = 1005
 	trayMenuIssues      = 1006
 	trayMenuQuit        = 1007
+	trayMenuRestart     = 1008
 )
 
 var (
@@ -78,6 +88,10 @@ var (
 	procDestroyMenu            = user32DLL.NewProc("DestroyMenu")
 	procGetCursorPos           = user32DLL.NewProc("GetCursorPos")
 	procLoadIconW              = user32DLL.NewProc("LoadIconW")
+	procLoadImageW             = user32DLL.NewProc("LoadImageW")
+	procGetSystemMetrics       = user32DLL.NewProc("GetSystemMetrics")
+	procSetClassLongPtrW       = user32DLL.NewProc("SetClassLongPtrW")
+	procSetClassLongW          = user32DLL.NewProc("SetClassLongW")
 	procCreateIconIndirect     = user32DLL.NewProc("CreateIconIndirect")
 	procDestroyIcon            = user32DLL.NewProc("DestroyIcon")
 	procSendMessageW           = user32DLL.NewProc("SendMessageW")
@@ -161,6 +175,8 @@ type trayController struct {
 	hwnd         uintptr
 	hicon        uintptr
 	ownIcon      bool
+	hiconBig     uintptr
+	ownIconBig   bool
 	taskbarMsg   uint32
 	tooltip      string
 	stopped      bool
@@ -271,11 +287,19 @@ func (tc *trayController) runLoop(readyCh chan<- bool) {
 		return
 	}
 
-	hicon, ownIcon := buildStickyNoteHIcon()
+	smW, smH := getSystemIconMetrics(smCxSmIcon, smCySmIcon, 16)
+	bigW, bigH := getSystemIconMetrics(smCxIcon, smCyIcon, 32)
+
+	hicon, ownIcon := loadAppHIcon(hInst, smW, smH)
 	if hicon == 0 {
 		// Fallback to default application icon (IDI_APPLICATION = 32512).
 		hicon, _, _ = procLoadIconW.Call(0, 32512)
 		ownIcon = false
+	}
+	hiconBig, ownIconBig := loadAppHIcon(hInst, bigW, bigH)
+	if hiconBig == 0 {
+		hiconBig = hicon
+		ownIconBig = false
 	}
 
 	tbPtr, _ := syscall.UTF16PtrFromString("TaskbarCreated")
@@ -285,6 +309,8 @@ func (tc *trayController) runLoop(readyCh chan<- bool) {
 	tc.hwnd = hwnd
 	tc.hicon = hicon
 	tc.ownIcon = ownIcon
+	tc.hiconBig = hiconBig
+	tc.ownIconBig = ownIconBig
 	tc.taskbarMsg = uint32(tbMsg)
 	tc.mu.Unlock()
 
@@ -293,14 +319,15 @@ func (tc *trayController) runLoop(readyCh chan<- bool) {
 		if ownIcon && hicon != 0 {
 			_, _, _ = procDestroyIcon.Call(hicon)
 		}
+		if ownIconBig && hiconBig != 0 {
+			_, _, _ = procDestroyIcon.Call(hiconBig)
+		}
 		readyCh <- false
 		return
 	}
 
-	// Apply the crisp sticky-note icon to the main Wails window (Taskbar & Alt+Tab).
-	if hicon != 0 {
-		applyMainWindowIcon(windowTitle, hicon)
-	}
+	// Apply crisp small + large sticky-note icons to the main Wails window (Taskbar & Alt+Tab).
+	applyMainWindowIcons(windowTitle, hicon, hiconBig)
 
 	readyCh <- true
 
@@ -317,6 +344,9 @@ func (tc *trayController) runLoop(readyCh chan<- bool) {
 	tc.removeTrayIcon()
 	if ownIcon && hicon != 0 {
 		_, _, _ = procDestroyIcon.Call(hicon)
+	}
+	if ownIconBig && hiconBig != 0 {
+		_, _, _ = procDestroyIcon.Call(hiconBig)
 	}
 }
 
@@ -404,6 +434,21 @@ func (tc *trayController) ShowBalloon(title, body string) {
 	_, _, _ = procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }
 
+func (tc *trayController) RefreshWindowIcon() {
+	if tc == nil {
+		return
+	}
+	tc.mu.Lock()
+	if tc.stopped {
+		tc.mu.Unlock()
+		return
+	}
+	small := tc.hicon
+	big := tc.hiconBig
+	tc.mu.Unlock()
+	applyMainWindowIcons(windowTitle, small, big)
+}
+
 func (tc *trayController) Stop() {
 	if tc == nil {
 		return
@@ -479,6 +524,8 @@ func (tc *trayController) handleMessage(hwnd uintptr, msg uint32, wParam, lParam
 			go tc.app.ShowAndCheckUpdates()
 		case trayMenuIssues:
 			go func() { _, _ = tc.app.OpenIssues() }()
+		case trayMenuRestart:
+			go func() { _ = tc.app.RestartApp() }()
 		case trayMenuQuit:
 			go tc.app.QuitApp()
 		}
@@ -514,6 +561,7 @@ func (tc *trayController) showContextMenu(hwnd uintptr) {
 	appendMenuStr(menu, mfString, trayMenuCheckUpdate, "检查 GitHub 更新")
 	appendMenuStr(menu, mfString, trayMenuIssues, "反馈建议 / GitHub Issues")
 	_, _, _ = procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	appendMenuStr(menu, mfString, trayMenuRestart, "重新启动 Agent Todo")
 	appendMenuStr(menu, mfString, trayMenuQuit, "彻底退出 Agent Todo")
 	_, _, _ = procSetMenuDefaultItem.Call(menu, trayMenuShow, 0)
 
@@ -553,23 +601,76 @@ func copyUTF16(dst []uint16, s string) {
 	dst[maxLen] = 0
 }
 
-func applyMainWindowIcon(title string, hicon uintptr) {
+func getSystemIconMetrics(cxMetric, cyMetric uintptr, fallback int) (int, int) {
+	cx, _, _ := procGetSystemMetrics.Call(cxMetric)
+	cy, _, _ := procGetSystemMetrics.Call(cyMetric)
+	w, h := int(cx), int(cy)
+	if w <= 0 || h <= 0 {
+		return fallback, fallback
+	}
+	return w, h
+}
+
+func loadAppHIcon(hInst uintptr, cx, cy int) (uintptr, bool) {
+	if hInst != 0 {
+		if h, _, _ := procLoadImageW.Call(
+			hInst,
+			uintptr(appIconResID),
+			imageIcon,
+			uintptr(cx),
+			uintptr(cy),
+			lrDefaultClr,
+		); h != 0 {
+			return h, true
+		}
+	}
+	size := cx
+	if cy > size {
+		size = cy
+	}
+	if size <= 0 {
+		size = 32
+	}
+	return buildStickyNoteHIconSized(size)
+}
+
+func setClassLongPtr(hwnd uintptr, index int, value uintptr) {
+	proc := procSetClassLongPtrW
+	if proc.Find() != nil {
+		proc = procSetClassLongW
+	}
+	_, _, _ = proc.Call(hwnd, uintptr(index), value)
+}
+
+func applyMainWindowIcons(title string, smallIcon, bigIcon uintptr) {
 	hwnd := findProcessWindow(title)
-	if hwnd == 0 || hicon == 0 {
+	if hwnd == 0 {
 		return
 	}
-	_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, hicon)
-	_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconBig, hicon)
+	if smallIcon != 0 {
+		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, smallIcon)
+		setClassLongPtr(hwnd, gclpHIconSm, smallIcon)
+	}
+	if bigIcon != 0 {
+		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconBig, bigIcon)
+		setClassLongPtr(hwnd, gclpHIcon, bigIcon)
+	}
 }
 
 // buildStickyNoteHIcon draws a crisp 32x32 ARGB warm-amber sticky-note icon
 // matching the Agent Todo header emblem, with zero external .ico dependency.
 func buildStickyNoteHIcon() (uintptr, bool) {
-	const size = 32
+	return buildStickyNoteHIconSized(32)
+}
+
+func buildStickyNoteHIconSized(size int) (uintptr, bool) {
+	if size < 16 {
+		size = 16
+	}
 	bmi := bitmapInfoHeader{
 		BiSize:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
-		BiWidth:       size,
-		BiHeight:      -size, // top-down DIB
+		BiWidth:       int32(size),
+		BiHeight:      -int32(size), // top-down DIB
 		BiPlanes:      1,
 		BiBitCount:    32,
 		BiCompression: 0, // BI_RGB
@@ -601,63 +702,65 @@ func buildStickyNoteHIcon() (uintptr, bool) {
 		buf[i+3] = a
 	}
 
-	// Draw rounded warm-amber sticky note with folded bottom-right corner.
-	for y := 2; y <= 29; y++ {
-		for x := 2; x <= 29; x++ {
-			// Rounded corners (radius 5)
-			dx, dy := 0, 0
-			if x < 7 {
-				dx = 7 - x
-			} else if x > 24 {
-				dx = x - 24
+	// Render normalized sticky note + folded corner + checklist lines at any DPI size.
+	for py := 0; py < size; py++ {
+		v := (float64(py) + 0.5) / float64(size)
+		for px := 0; px < size; px++ {
+			u := (float64(px) + 0.5) / float64(size)
+			if u < 0.06 || u > 0.94 || v < 0.06 || v > 0.94 {
+				continue
 			}
-			if y < 7 {
-				dy = 7 - y
-			} else if y > 24 {
-				dy = y - 24
+			// Rounded corners (radius 0.16)
+			dx, dy := 0.0, 0.0
+			if u < 0.22 {
+				dx = 0.22 - u
+			} else if u > 0.78 {
+				dx = u - 0.78
 			}
-			if dx*dx+dy*dy > 28 {
+			if v < 0.22 {
+				dy = 0.22 - v
+			} else if v > 0.78 {
+				dy = v - 0.78
+			}
+			if dx*dx+dy*dy > 0.16*0.16 {
 				continue
 			}
 
-			// Folded corner triangle in bottom-right (x >= 21, y >= 21, x+y > 49)
-			if x >= 21 && y >= 21 && (x+y) > 50 {
+			// Folded corner cut in bottom-right
+			if u >= 0.66 && v >= 0.66 && (u+v) > 1.56 {
 				continue
 			}
-			if x >= 21 && y >= 21 && (x+y) <= 50 {
-				// Cream/light-amber fold highlight
-				setPx(x, y, 253, 230, 138, 255)
+			if u >= 0.66 && v >= 0.66 && (u+v) <= 1.56 {
+				setPx(px, py, 253, 230, 138, 255)
 				continue
 			}
 
-			// Subtle vertical warm-amber gradient (#c25e12 -> #9a3f07)
-			t := float64(y-2) / 27.0
-			r := byte(194 - t*34)
-			g := byte(94 - t*26)
-			b := byte(18 - t*10)
-			setPx(x, y, r, g, b, 255)
+			// Warm-amber vertical gradient
+			t := (v - 0.06) / 0.88
+			r := byte(230 - t*68)
+			g := byte(130 - t*66)
+			b := byte(22 - t*14)
+			setPx(px, py, r, g, b, 255)
+
+			// Crisp cream checklist bars
+			if (v >= 0.28 && v <= 0.37 && u >= 0.24 && u <= 0.76) ||
+				(v >= 0.49 && v <= 0.58 && u >= 0.24 && u <= 0.74) ||
+				(v >= 0.69 && v <= 0.78 && u >= 0.24 && u <= 0.56) {
+				setPx(px, py, 255, 251, 235, 255)
+			}
 		}
 	}
 
-	// Crisp cream checklist lines inside the note
-	for y := 9; y <= 11; y++ {
-		for x := 8; x <= 23; x++ {
-			setPx(x, y, 255, 251, 235, 255)
-		}
-	}
-	for y := 15; y <= 17; y++ {
-		for x := 8; x <= 21; x++ {
-			setPx(x, y, 255, 251, 235, 235)
-		}
-	}
-	for y := 21; y <= 23; y++ {
-		for x := 8; x <= 17; x++ {
-			setPx(x, y, 254, 243, 199, 220)
-		}
-	}
-
-	// All-zero monochrome mask (32bpp alpha handles transparency)
-	hbmMask, _, _ := procCreateBitmap.Call(size, size, 1, 1, 0)
+	// Explicitly zero-initialized monochrome AND mask (never pass NULL to CreateBitmap).
+	maskStride := ((size + 15) / 16) * 2
+	maskBits := make([]byte, maskStride*size)
+	hbmMask, _, _ := procCreateBitmap.Call(
+		uintptr(size),
+		uintptr(size),
+		1,
+		1,
+		uintptr(unsafe.Pointer(&maskBits[0])),
+	)
 	if hbmMask == 0 {
 		return 0, false
 	}

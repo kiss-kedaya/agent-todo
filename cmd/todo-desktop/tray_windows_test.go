@@ -36,6 +36,14 @@ func TestWindowsTrayStructSizesAndStickyIcon(t *testing.T) {
 		t.Fatalf("buildStickyNoteHIcon returned hicon=%d own=%v, want non-zero owned HICON", hicon, own)
 	}
 	_, _, _ = procDestroyIcon.Call(hicon)
+
+	for _, sz := range []int{16, 20, 24, 32, 48} {
+		h, owned := buildStickyNoteHIconSized(sz)
+		if h == 0 || !owned {
+			t.Fatalf("buildStickyNoteHIconSized(%d) returned h=%d owned=%v", sz, h, owned)
+		}
+		_, _, _ = procDestroyIcon.Call(h)
+	}
 }
 
 func TestWindowsTrayStartAndStop(t *testing.T) {

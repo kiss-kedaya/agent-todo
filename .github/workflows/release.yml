@@ -142,7 +142,7 @@ jobs:
             local c_arch="$2"
             local stage="dist/darwin-${arch}"
             rm -rf "$stage"
-            mkdir -p "$stage/Agent Todo.app/Contents/MacOS"
+            mkdir -p "$stage/Agent Todo.app/Contents/MacOS" "$stage/Agent Todo.app/Contents/Resources"
 
             CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
               go build -trimpath -ldflags "-w -s -X github.com/kedaya/todo/internal/core.Version=${VERSION}" -o "$stage/todo-mcp" ./cmd/todo-mcp
@@ -158,6 +158,9 @@ jobs:
                 -o "$stage/todo-desktop" ./cmd/todo-desktop
 
             cp "$stage/todo-desktop" "$stage/Agent Todo.app/Contents/MacOS/todo-desktop"
+            if [ -f "assets/appicon.icns" ]; then
+              cp "assets/appicon.icns" "$stage/Agent Todo.app/Contents/Resources/AppIcon.icns"
+            fi
             chmod +x "$stage/todo-mcp" "$stage/todo-cli" "$stage/todo-desktop" "$stage/Agent Todo.app/Contents/MacOS/todo-desktop"
 
             printf '%s\n' \
@@ -169,6 +172,8 @@ jobs:
               '  <string>en</string>' \
               '  <key>CFBundleExecutable</key>' \
               '  <string>todo-desktop</string>' \
+              '  <key>CFBundleIconFile</key>' \
+              '  <string>AppIcon</string>' \
               '  <key>CFBundleIdentifier</key>' \
               '  <string>ai.kedaya.agent-todo</string>' \
               '  <key>CFBundleInfoDictionaryVersion</key>' \
@@ -264,9 +269,9 @@ jobs:
             '  ```' \
             '' \
             '### 本版亮点 / Highlights' \
-            '- **桌面端添加项目目录 & 跨项目移动待办**：项目下拉框新增原生「选择项目文件夹…」与「输入路径」入口（持久化至 `desktop-prefs.json`）；卡片左下角状态菜单新增「移至其他项目」，并新增带事务审计的 `todo-cli move` 命令，自动迁移历史事件并更新归属 Agent 所在项目。' \
-            '- **跨项目已认领待办防静默**：回复前 Hook 新增跨项目召回**当前 Agent 自己认领**的未完成待办（标注 `[project: <项目名>]`），避免误建到其他项目时静默漏提醒，同时继续严格隐藏其他 Agent 与其他项目的未认领待办。' \
-            '- **已安装免重装核对指引**：在 README 与 `docs/INSTALL_AGENT.md` 新增「仅检查并补全配置」专用提示词，方便在多台客户端或新会话中快速体检。' \
+            '- **托盘 & 窗口内一键重新启动**：Windows / macOS 系统托盘右键菜单与桌面端版本更新浮层均新增「重新启动 Agent Todo」，热更新替换二进制后点一次即可优雅重启加载新版本，并自动清理 `.old.*` 残留文件。' \
+            '- **双端高 DPI 品牌图标（PE 内嵌 + 任务栏 + 托盘 + macOS `.icns`）**：新增纯 Go 多分辨率图标管线并内嵌 Windows PE `RT_GROUP_ICON`（ID=3，Wails/任务栏/资源管理器/开始菜单原生识别），修复任务栏显示空白默认图标与托盘掩码问题；macOS 同步打包 `AppIcon.icns`。' \
+            '- **卡片底部操作栏像素级对齐**：消除状态下拉容器行内基线撑高偏差，使左下角「状态下拉」「复制 ID」与右侧操作图标严格齐平在同一行。' \
             '' \
             '### Prebuilt Assets' \
             '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \

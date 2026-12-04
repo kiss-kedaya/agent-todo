@@ -13,6 +13,7 @@ extern void goDarwinTrayAction(int actionId);
 - (void)onUpdate:(id)sender { (void)sender; goDarwinTrayAction(1005); }
 - (void)onIssues:(id)sender { (void)sender; goDarwinTrayAction(1006); }
 - (void)onQuit:(id)sender { (void)sender; goDarwinTrayAction(1007); }
+- (void)onRestart:(id)sender { (void)sender; goDarwinTrayAction(1008); }
 @end
 
 static NSStatusItem *gStatusItem = nil;
@@ -69,6 +70,10 @@ void darwinTrayStart(const char *tooltipCStr) {
         [menu addItem:issItem];
 
         [menu addItem:[NSMenuItem separatorItem]];
+
+        NSMenuItem *restartItem = [[NSMenuItem alloc] initWithTitle:@"重新启动 Agent Todo" action:@selector(onRestart:) keyEquivalent:@""];
+        restartItem.target = gTrayDelegate;
+        [menu addItem:restartItem];
 
         NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"彻底退出 Agent Todo" action:@selector(onQuit:) keyEquivalent:@"q"];
         quitItem.target = gTrayDelegate;

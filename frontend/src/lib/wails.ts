@@ -85,6 +85,7 @@ interface WailsAppBindings {
   WindowMinimize(): Promise<void>;
   WindowClose(): Promise<void>;
   HideToTray(): Promise<void>;
+  RestartApp?(): Promise<void>;
   QuitApp(): Promise<void>;
 }
 
@@ -307,6 +308,14 @@ export const desktopAPI = {
       return app.HideToTray();
     }
     return app.WindowMinimize();
+  },
+
+  restartApp(): Promise<void> {
+    const app = getAppBridge();
+    if (typeof app.RestartApp === 'function') {
+      return app.RestartApp();
+    }
+    return Promise.reject(new Error('当前后端版本不支持一键重启，请从托盘退出后重新打开。'));
   },
 
   quitApp(): Promise<void> {

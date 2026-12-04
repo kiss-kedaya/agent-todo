@@ -121,7 +121,7 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [agentId, setAgentId] = useState('desktop:user');
-  const [appVersion, setAppVersion] = useState('0.1.8');
+  const [appVersion, setAppVersion] = useState('0.1.9');
   const [addProjectInputOpen, setAddProjectInputOpen] = useState(false);
   const [addProjectPathDraft, setAddProjectPathDraft] = useState('');
   const [addingProject, setAddingProject] = useState(false);
@@ -532,6 +532,18 @@ export function App() {
   const handleOpenRelease = async (rawURL: string) => {
     try {
       await desktopAPI.openReleaseURL(rawURL);
+    } catch (err) {
+      setErrorMsg(formatError(err));
+    }
+  };
+
+  const handleRestartApp = async () => {
+    setUpdateOpen(false);
+    setErrorMsg(null);
+    showInfoToast('正在重新启动 Agent Todo...', 3000);
+    try {
+      await flushPendingDelete(true);
+      await desktopAPI.restartApp();
     } catch (err) {
       setErrorMsg(formatError(err));
     }
@@ -1932,6 +1944,7 @@ export function App() {
                 onClose={() => setUpdateOpen(false)}
                 onCheck={() => void handleCheckUpdates(false)}
                 onApply={() => void handleApplyUpdate()}
+                onRestart={() => void handleRestartApp()}
                 onOpenRelease={(url) => void handleOpenRelease(url)}
               />
             </div>

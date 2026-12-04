@@ -49,6 +49,8 @@ func goDarwinTrayAction(actionID C.int) {
 		go func() { _, _ = app.OpenIssues() }()
 	case 1007:
 		go app.QuitApp()
+	case 1008:
+		go func() { _ = app.RestartApp() }()
 	}
 }
 
@@ -73,6 +75,8 @@ func (tc *trayController) SetTooltip(tip string) {
 }
 
 func (tc *trayController) ShowBalloon(_, _ string) {}
+
+func (tc *trayController) RefreshWindowIcon() {}
 
 func (tc *trayController) Stop() {
 	if tc == nil {

@@ -213,6 +213,43 @@ func TestBuildRelaunchArgsAndSummarizeHighlights(t *testing.T) {
 	}
 }
 
+func TestResolveRestartExecutableAndTimestampedCleanup(t *testing.T) {
+	tmp := newDesktopTestTempDir(t)
+	canonical := filepath.Join(tmp, "todo-desktop.exe")
+	hotSwapped := filepath.Join(tmp, "todo-desktop.exe.old.20261204123345233")
+	if err := os.WriteFile(canonical, []byte("new-exe"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hotSwapped, []byte("old-exe"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := resolveRestartExecutable(hotSwapped); got != canonical {
+		t.Fatalf("resolveRestartExecutable(%q) = %q, want canonical %q", hotSwapped, got, canonical)
+	}
+	if got := resolveRestartExecutable(canonical); got != canonical {
+		t.Fatalf("resolveRestartExecutable(%q) = %q, want %q", canonical, got, canonical)
+	}
+
+	// If canonical sibling does not exist, fall back cleanly to the current path.
+	orphan := filepath.Join(tmp, "other-app.exe.old.123")
+	if got := resolveRestartExecutable(orphan); got != orphan {
+		t.Fatalf("resolveRestartExecutable(%q) = %q, want fallback %q", orphan, got, orphan)
+	}
+
+	// CleanupStaleUpdateFiles removes timestamped .old.* leftovers as well as .old.
+	mcpOld := filepath.Join(tmp, "todo-mcp.exe.old.20261204123344938")
+	if err := os.WriteFile(mcpOld, []byte("old-mcp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	CleanupStaleUpdateFiles(canonical)
+	for _, p := range []string{hotSwapped, mcpOld} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("expected timestamped stale file %s to be removed", p)
+		}
+	}
+}
+
 func buildTestZip(t *testing.T, files map[string][]byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
