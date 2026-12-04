@@ -499,9 +499,7 @@ func (a *App) GetInitialState() (InitialState, error) {
 	if err != nil {
 		return InitialState{}, err
 	}
-	if projects == nil {
-		projects = make([]core.ProjectSummary, 0)
-	}
+	projects = a.mergeSavedProjects(projects)
 
 	activeKey := a.defaultProjectKey
 	activeName := a.defaultProjectName
@@ -571,16 +569,135 @@ func (a *App) OpenIssues() (string, error) {
 	return target, nil
 }
 
-// ListProjects returns aggregated Todo counts across all tracked projects.
+// ListProjects returns aggregated Todo counts across all tracked and saved projects.
 func (a *App) ListProjects() ([]core.ProjectSummary, error) {
 	projects, err := a.store.ListProjects(a.opContext())
 	if err != nil {
 		return nil, err
 	}
+	return a.mergeSavedProjects(projects), nil
+}
+
+func (a *App) mergeSavedProjects(projects []core.ProjectSummary) []core.ProjectSummary {
 	if projects == nil {
-		return make([]core.ProjectSummary, 0), nil
+		projects = make([]core.ProjectSummary, 0)
 	}
-	return projects, nil
+	a.mu.Lock()
+	saved := append([]string(nil), a.prefs.SavedProjects...)
+	a.mu.Unlock()
+
+	if len(saved) == 0 {
+		return projects
+	}
+
+	seen := make(map[string]bool, len(projects))
+	for _, p := range projects {
+		seen[p.ProjectKey] = true
+	}
+	for _, raw := range saved {
+		pk := core.CanonicalizePath(raw)
+		if pk == "" || seen[pk] {
+			continue
+		}
+		seen[pk] = true
+		projects = append(projects, core.ProjectSummary{
+			ProjectKey:  pk,
+			ProjectName: filepath.Base(filepath.FromSlash(pk)),
+		})
+	}
+	return projects
+}
+
+// AddProjectPath validates and resolves rawPath (git-root normalized), adds it to
+// persisted SavedProjects so it appears in the desktop project switcher immediately,
+// and returns its ProjectSummary.
+func (a *App) AddProjectPath(rawPath string) (core.ProjectSummary, error) {
+	trimmed := strings.TrimSpace(rawPath)
+	if trimmed == "" {
+		return core.ProjectSummary{}, fmt.Errorf("项目路径不能为空")
+	}
+	info, err := os.Stat(trimmed)
+	if err != nil {
+		return core.ProjectSummary{}, fmt.Errorf("找不到目录 %q: %w", trimmed, err)
+	}
+	if !info.IsDir() {
+		trimmed = filepath.Dir(trimmed)
+	}
+
+	pk, pn, err := core.ResolveProjectKey(trimmed)
+	if err != nil {
+		return core.ProjectSummary{}, fmt.Errorf("解析项目目录失败: %w", err)
+	}
+
+	a.mu.Lock()
+	next := a.prefs
+	exists := false
+	for _, existing := range next.SavedProjects {
+		if core.CanonicalizePath(existing) == pk {
+			exists = true
+			break
+		}
+	}
+	if !exists {
+		next.SavedProjects = append(next.SavedProjects, pk)
+	}
+	next.LastProjectKey = pk
+	if saved, saveErr := SaveDesktopPrefs(a.store.DBPath(), next); saveErr == nil {
+		a.prefs = saved
+	} else {
+		a.prefs = NormalizeDesktopPrefs(next)
+	}
+	a.mu.Unlock()
+
+	projects, err := a.ListProjects()
+	if err == nil {
+		for _, p := range projects {
+			if p.ProjectKey == pk {
+				a.emitUpdated(time.Now().UnixNano())
+				return p, nil
+			}
+		}
+	}
+	a.emitUpdated(time.Now().UnixNano())
+	return core.ProjectSummary{ProjectKey: pk, ProjectName: pn}, nil
+}
+
+// PickProjectDirectory opens the native OS directory picker and adds the chosen
+// project folder to the desktop sticky-note project list. Returns an empty
+// ProjectSummary without error when the user cancels the dialog.
+func (a *App) PickProjectDirectory() (core.ProjectSummary, error) {
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if !hasWailsFrontend(ctx) {
+		return core.ProjectSummary{}, fmt.Errorf("当前环境不支持原生文件夹选择器，请使用输入路径添加")
+	}
+	dir, err := runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{
+		Title: "选择要添加的项目文件夹",
+	})
+	if err != nil {
+		return core.ProjectSummary{}, err
+	}
+	if strings.TrimSpace(dir) == "" {
+		return core.ProjectSummary{}, nil
+	}
+	return a.AddProjectPath(dir)
+}
+
+// MoveTodoProject relocates a Todo and its audit events to targetProjectPath.
+func (a *App) MoveTodoProject(id, targetProjectPath, agentID string, expectedVersion int64, force bool) (core.Todo, error) {
+	todo, err := a.store.MoveTodoProject(a.opContext(), store.MoveTodoProjectInput{
+		ID:              id,
+		ProjectPath:     targetProjectPath,
+		AgentID:         a.resolveActor(agentID),
+		ExpectedVersion: expectedVersion,
+		Force:           force,
+	})
+	if err != nil {
+		return core.Todo{}, err
+	}
+	a.emitUpdated(todo.Version)
+	return todo, nil
 }
 
 // ListTodos lists chronological Todos for projectKey, optionally filtering
@@ -808,6 +925,9 @@ func (a *App) SavePreferences(prefs DesktopPrefs) (DesktopPrefs, error) {
 		prefs.ExpandedWidth = cur.ExpandedWidth
 		prefs.ExpandedHeight = cur.ExpandedHeight
 		prefs.HasBounds = cur.HasBounds
+	}
+	if len(prefs.SavedProjects) == 0 && len(cur.SavedProjects) > 0 {
+		prefs.SavedProjects = append([]string(nil), cur.SavedProjects...)
 	}
 	saved, err := SaveDesktopPrefs(a.store.DBPath(), prefs)
 	if err != nil {

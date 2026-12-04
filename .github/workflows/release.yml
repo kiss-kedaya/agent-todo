@@ -249,6 +249,8 @@ jobs:
             '  > 请帮我安装并配置 Agent Todo：https://github.com/kiss-kedaya/agent-todo 。先阅读 README 和 docs/INSTALL_AGENT.md，使用项目统一安装器拉取最新 Release（自动 SHA256 校验），帮我配好桌面便签、MCP、Skill 和回复前 Hook；保留我已有的其他配置、插件、多账号和聊天记录，不要强制退出当前客户端。安装后核对版本号并告诉我结果，需要重启时最后提醒我。' \
             '- **覆盖升级到最新版本（保留全部待办、备注与设置）**：' \
             '  > 请帮我覆盖升级 Agent Todo 到最新版本：https://github.com/kiss-kedaya/agent-todo 。先阅读 README 和 docs/INSTALL_AGENT.md，使用项目统一安装器覆盖安装，保留已有待办数据库、Agent 备注、窗口偏好和其他客户端配置，不要强制退出当前客户端；安装后核对版本号并提醒我重启。' \
+            '- **已安装免重装，仅检查并补全配置**：' \
+            '  > 我本机已经安装过 Agent Todo，不需要重新下载安装。请只用已安装的 `todo-cli` 检查版本号并核对 MCP、Skill 和回复前 Hook 是否配置完整；如缺失再无损补全，保留全部待办和其他配置，不要重启当前客户端，最后告诉我结果。' \
             '' \
             '### 终端一行安装 / 覆盖升级（免装 Go / Node，自动 SHA256 校验）' \
             '' \
@@ -262,9 +264,9 @@ jobs:
             '  ```' \
             '' \
             '### 本版亮点 / Highlights' \
-            '- **Agent 专用安装/覆盖升级指南 (`docs/INSTALL_AGENT.md`)**：参照最佳实践提供专给 AI Agent 执行的安装、覆盖升级、版本核对与安全卸载手册，提供一键复制提示词，严守「不强退当前客户端、保留全部待办数据库与第三方配置」红线。' \
-            '- **统一安装器零报错热替换**：Windows `install.ps1` 对运行中的 `todo-mcp.exe` / `todo-desktop.exe` 采用时间戳 rename-aside 热替换并自动注册 `App Paths` 与开始菜单快捷方式；macOS/Linux `install.sh` 采用原子 inode 替换防 `ETXTBSY`，根目录同步提供 `install/uninstall.{ps1,sh}`。' \
-            '- **三端统一版本号 & `install-manifest.json`**：`todo-cli version [--json]` 与 `todo-mcp --version` 全面接入统一版本与安装清单，方便 AI Agent 安装或升级后一键核对版本。' \
+            '- **桌面端添加项目目录 & 跨项目移动待办**：项目下拉框新增原生「选择项目文件夹…」与「输入路径」入口（持久化至 `desktop-prefs.json`）；卡片左下角状态菜单新增「移至其他项目」，并新增带事务审计的 `todo-cli move` 命令，自动迁移历史事件并更新归属 Agent 所在项目。' \
+            '- **跨项目已认领待办防静默**：回复前 Hook 新增跨项目召回**当前 Agent 自己认领**的未完成待办（标注 `[project: <项目名>]`），避免误建到其他项目时静默漏提醒，同时继续严格隐藏其他 Agent 与其他项目的未认领待办。' \
+            '- **已安装免重装核对指引**：在 README 与 `docs/INSTALL_AGENT.md` 新增「仅检查并补全配置」专用提示词，方便在多台客户端或新会话中快速体检。' \
             '' \
             '### Prebuilt Assets' \
             '- `agent-todo-windows-amd64.zip` — Windows `todo-desktop.exe`, `todo-mcp.exe`, `todo-cli.exe`' \

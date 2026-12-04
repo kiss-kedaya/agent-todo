@@ -92,6 +92,17 @@ type DeleteTodoInput struct {
 	Force           bool
 }
 
+// MoveTodoProjectInput moves an existing Todo (and its audit events) to another project.
+type MoveTodoProjectInput struct {
+	ID              string
+	ProjectPath     string
+	ProjectKey      string
+	ProjectName     string
+	AgentID         string
+	ExpectedVersion int64
+	Force           bool
+}
+
 // Open opens (or initializes) the SQLite WAL database at dbPath.
 // When dbPath is empty, platform.DefaultDBPath() is used.
 func Open(dbPath string) (*Store, error) {
@@ -715,6 +726,110 @@ WHERE id = ? AND version = ?;`,
 		updated.OwnerAgent = nextOwner
 		updated.UpdatedAt = now
 		updated.CompletedAt = nextCompletedAt
+		updated.Version = nextVersion
+		return nil
+	})
+	if err != nil {
+		return core.Todo{}, err
+	}
+	return updated, nil
+}
+
+// MoveTodoProject relocates a Todo and its audit trail to a different project_key
+// while preserving created_by, owner_agent, timestamps, and recording a "move" event.
+func (s *Store) MoveTodoProject(ctx context.Context, in MoveTodoProjectInput) (core.Todo, error) {
+	id := strings.TrimSpace(in.ID)
+	actor := strings.TrimSpace(in.AgentID)
+	if id == "" || actor == "" {
+		return core.Todo{}, fmt.Errorf("%w: id and agent_id are required", core.ErrInvalidInput)
+	}
+
+	targetKey := strings.TrimSpace(in.ProjectKey)
+	targetName := strings.TrimSpace(in.ProjectName)
+	if targetKey == "" {
+		if strings.TrimSpace(in.ProjectPath) == "" {
+			return core.Todo{}, fmt.Errorf("%w: target project path is required", core.ErrInvalidInput)
+		}
+		var err error
+		targetKey, targetName, err = core.ResolveProjectKey(in.ProjectPath)
+		if err != nil {
+			return core.Todo{}, fmt.Errorf("%w: %v", core.ErrInvalidInput, err)
+		}
+	} else {
+		if pk, pn, err := core.ResolveProjectKey(targetKey); err == nil && pk != "" {
+			targetKey = pk
+			if targetName == "" {
+				targetName = pn
+			}
+		} else {
+			targetKey = core.CanonicalizePath(targetKey)
+			if targetName == "" {
+				targetName = filepath.Base(filepath.FromSlash(targetKey))
+			}
+		}
+	}
+
+	var updated core.Todo
+	err := s.withWriteTx(ctx, func(conn *sql.Conn) error {
+		cur, err := getTodoConn(ctx, conn, id)
+		if err != nil {
+			return err
+		}
+		if in.ExpectedVersion > 0 && cur.Version != in.ExpectedVersion {
+			return fmt.Errorf("%w: expected %d, actual %d", core.ErrVersionConflict, in.ExpectedVersion, cur.Version)
+		}
+		if cur.OwnerAgent != "" && cur.OwnerAgent != actor && !in.Force {
+			return fmt.Errorf("%w: owned by %q", core.ErrOwnerConflict, cur.OwnerAgent)
+		}
+		if cur.ProjectKey == targetKey {
+			updated = cur
+			return nil
+		}
+
+		now := core.NowUTC()
+		nextVersion := cur.Version + 1
+		if _, err := conn.ExecContext(ctx, `
+UPDATE todos
+SET project_key = ?, project_name = ?, updated_at = ?, version = ?
+WHERE id = ? AND version = ?;`,
+			targetKey, targetName, now, nextVersion, cur.ID, cur.Version,
+		); err != nil {
+			return fmt.Errorf("move todo project: %w", err)
+		}
+
+		if _, err := conn.ExecContext(ctx, `
+UPDATE todo_events
+SET project_key = ?
+WHERE todo_id = ?;`, targetKey, cur.ID); err != nil {
+			return fmt.Errorf("move todo_events project: %w", err)
+		}
+
+		if cur.OwnerAgent != "" {
+			if err := upsertAgentConn(ctx, conn, cur.OwnerAgent, "", targetKey, now); err != nil {
+				return err
+			}
+		}
+
+		if err := insertEvent(ctx, conn, core.TodoEvent{
+			EventID:    core.NewID("ev"),
+			TodoID:     cur.ID,
+			ProjectKey: targetKey,
+			ActorAgent: actor,
+			Action:     "move",
+			PrevOwner:  cur.OwnerAgent,
+			NewOwner:   cur.OwnerAgent,
+			PrevStatus: string(cur.Status),
+			NewStatus:  string(cur.Status),
+			Detail:     fmt.Sprintf("%s -> %s", cur.ProjectKey, targetKey),
+			CreatedAt:  now,
+		}); err != nil {
+			return err
+		}
+
+		updated = cur
+		updated.ProjectKey = targetKey
+		updated.ProjectName = targetName
+		updated.UpdatedAt = now
 		updated.Version = nextVersion
 		return nil
 	})

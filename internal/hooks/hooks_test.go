@@ -508,3 +508,99 @@ func TestFormatReminderAnnotatesWaitingItems(t *testing.T) {
 		t.Fatalf("FormatReminder MUST exclude todos owned by other agents:\n%s", out)
 	}
 }
+
+func TestHookCrossProjectClaimedReminderWithoutUnclaimedLeak(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(newHookTestTempDir(t), "todos.db")
+	projA := filepath.Join(t.TempDir(), "alpha-repo")
+	projB := filepath.Join(t.TempDir(), "beta-repo")
+	if err := os.MkdirAll(projA, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(projB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mineInA, err := st.CreateTodo(ctx, store.CreateTodoInput{
+		ProjectPath: projA,
+		Title:       "Cross-project claimed task",
+		AgentID:     "antigravity:conv-cross",
+		OwnerAgent:  "antigravity:conv-cross",
+		Status:      core.StatusInProgress,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unclaimedInA, err := st.CreateTodo(ctx, store.CreateTodoInput{
+		ProjectPath: projA,
+		Title:       "Unclaimed task in alpha",
+		AgentID:     "desktop:user",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherInA, err := st.CreateTodo(ctx, store.CreateTodoInput{
+		ProjectPath: projA,
+		Title:       "Other agent task in alpha",
+		AgentID:     "codex:other",
+		OwnerAgent:  "codex:other",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Agent antigravity:conv-cross works inside projB (which has 0 todos of its own),
+	// yet still receives its own claimed todo from projA annotated with [project: alpha-repo].
+	var stdout, stderr bytes.Buffer
+	stdinA := `{"conversationId":"conv-cross","hookEventName":"PreInvocation","invocationNum":0,"initialNumSteps":1,"workspacePaths":[` + mustJSON(projB) + `]}`
+	hooks.Run(ctx, hooks.Options{
+		Client: "antigravity",
+		DBPath: dbPath,
+		Stdin:  strings.NewReader(stdinA),
+		Stdout: &stdout,
+		Stderr: &stderr,
+		Getenv: func(string) string { return "" },
+	})
+	out := stdout.String()
+	for _, want := range []string{
+		`"injectSteps"`,
+		"Your claimed incomplete todo(s)",
+		mineInA.ID,
+		"Cross-project claimed task",
+		"[project: alpha-repo]",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("cross-project claimed reminder missing %q\nfull output:\n%s", want, out)
+		}
+	}
+	for _, forbid := range []string{
+		unclaimedInA.ID, "Unclaimed task in alpha",
+		otherInA.ID, "Other agent task in alpha",
+	} {
+		if strings.Contains(out, forbid) {
+			t.Fatalf("other-project unclaimed or other-agent todo leaked (%q):\n%s", forbid, out)
+		}
+	}
+
+	// Unrelated agent inside projB owns nothing and projB has 0 unclaimed todos -> MUST quiet-pass {}.
+	stdout.Reset()
+	stdinOther := `{"conversationId":"conv-unrelated","hookEventName":"PreInvocation","invocationNum":0,"initialNumSteps":1,"workspacePaths":[` + mustJSON(projB) + `]}`
+	hooks.Run(ctx, hooks.Options{
+		Client: "antigravity",
+		DBPath: dbPath,
+		Stdin:  strings.NewReader(stdinOther),
+		Stdout: &stdout,
+		Stderr: &stderr,
+		Getenv: func(string) string { return "" },
+	})
+	if strings.TrimSpace(stdout.String()) != "{}" {
+		t.Fatalf("unrelated agent in empty projB expected quiet {}, got %q", stdout.String())
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"testing"
 	"time"
@@ -238,7 +239,7 @@ func TestDesktopPrefsLoadSaveClampAndPersistence(t *testing.T) {
 
 	// Reload from disk.
 	reloaded := LoadDesktopPrefs(dbPath)
-	if reloaded != saved {
+	if !reflect.DeepEqual(reloaded, saved) {
 		t.Fatalf("reloaded prefs %+v != saved %+v", reloaded, saved)
 	}
 
@@ -252,7 +253,7 @@ func TestDesktopPrefsLoadSaveClampAndPersistence(t *testing.T) {
 		t.Fatalf("write BOM prefs: %v", err)
 	}
 	reloadedBOM := LoadDesktopPrefs(dbPath)
-	if reloadedBOM != saved {
+	if !reflect.DeepEqual(reloadedBOM, saved) {
 		t.Fatalf("BOM reloaded prefs %+v != saved %+v", reloadedBOM, saved)
 	}
 }
@@ -586,5 +587,120 @@ func TestAppAgentRemarksAndForcedStatusSwitching(t *testing.T) {
 	})
 	if err != nil || released.Status != core.StatusWaiting || released.OwnerAgent != "" || released.CompletedAt != nil {
 		t.Fatalf("release + waiting failed: err=%v todo=%+v", err, released)
+	}
+}
+
+func TestAppSavedProjectsAndMoveTodoProject(t *testing.T) {
+	app := openTestApp(t)
+	initState, err := app.GetInitialState()
+	if err != nil {
+		t.Fatalf("GetInitialState: %v", err)
+	}
+
+	targetDir := filepath.Join(newDesktopTestTempDir(t), "target-workspace")
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	added, err := app.AddProjectPath(targetDir)
+	if err != nil {
+		t.Fatalf("AddProjectPath: %v", err)
+	}
+	if added.ProjectName != "target-workspace" || added.ProjectKey == "" {
+		t.Fatalf("unexpected AddProjectPath summary: %+v", added)
+	}
+
+	// Saved project appears in ListProjects even before it has any todos.
+	projects, err := app.ListProjects()
+	if err != nil {
+		t.Fatalf("ListProjects: %v", err)
+	}
+	foundTarget := false
+	for _, p := range projects {
+		if p.ProjectKey == added.ProjectKey {
+			foundTarget = true
+			break
+		}
+	}
+	if !foundTarget {
+		t.Fatalf("ListProjects missing added saved project %q: %+v", added.ProjectKey, projects)
+	}
+
+	// SavePreferences without SavedProjects must preserve existing SavedProjects.
+	savedPrefs, err := app.SavePreferences(DesktopPrefs{
+		Theme:          "obsidian",
+		Pinned:         true,
+		Opacity:        0.9,
+		LastProjectKey: added.ProjectKey,
+	})
+	if err != nil {
+		t.Fatalf("SavePreferences: %v", err)
+	}
+	if len(savedPrefs.SavedProjects) != 1 || savedPrefs.SavedProjects[0] != added.ProjectKey {
+		t.Fatalf("SavePreferences dropped SavedProjects: %+v", savedPrefs.SavedProjects)
+	}
+
+	// Create an owned todo under default project, then relocate it to targetDir.
+	created, err := app.CreateTodo(initState.DefaultProjectKey, "Misplaced task", "Needs relocation", "antigravity:worker-move", "desktop:tester")
+	if err != nil {
+		t.Fatalf("CreateTodo: %v", err)
+	}
+	if _, err := app.MoveTodoProject(created.ID, targetDir, "desktop:tester", created.Version, false); !errors.Is(err, core.ErrOwnerConflict) {
+		t.Fatalf("MoveTodoProject without force err = %v, want ErrOwnerConflict", err)
+	}
+
+	moved, err := app.MoveTodoProject(created.ID, targetDir, "desktop:tester", created.Version, true)
+	if err != nil {
+		t.Fatalf("MoveTodoProject(force=true): %v", err)
+	}
+	if moved.ProjectKey != added.ProjectKey || moved.ProjectName != "target-workspace" || moved.Version != created.Version+1 {
+		t.Fatalf("unexpected moved todo: %+v", moved)
+	}
+
+	oldList, err := app.ListTodos(initState.DefaultProjectKey, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oldList) != 0 {
+		t.Fatalf("source project should have 0 todos after move, got %+v", oldList)
+	}
+	newList, err := app.ListTodos(added.ProjectKey, true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newList) != 1 || newList[0].ID != created.ID {
+		t.Fatalf("target project todos = %+v, want [%s]", newList, created.ID)
+	}
+
+	events, err := app.ListEvents(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasMoveEvent := false
+	for _, ev := range events {
+		if ev.ProjectKey != added.ProjectKey {
+			t.Fatalf("event %s project_key = %q, want %q", ev.EventID, ev.ProjectKey, added.ProjectKey)
+		}
+		if ev.Action == "move" {
+			hasMoveEvent = true
+		}
+	}
+	if !hasMoveEvent {
+		t.Fatalf("expected move audit event in %+v", events)
+	}
+
+	targetAgents, err := app.ListAgents(added.ProjectKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundMovedOwner := false
+	for _, a := range targetAgents {
+		if a.AgentID == "antigravity:worker-move" {
+			foundMovedOwner = true
+			break
+		}
+	}
+	if !foundMovedOwner {
+		t.Fatalf("expected moved todo owner in target project agents, got %+v", targetAgents)
 	}
 }

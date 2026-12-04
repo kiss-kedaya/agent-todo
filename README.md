@@ -67,13 +67,19 @@
 
 详细执行约束与核对清单见 [Agent 安装与覆盖升级指南](docs/INSTALL_AGENT.md)。
 
-### 覆盖升级到最新版本（发给 AI Agent）
+### 覆盖升级 / 仅检查配置（发给 AI Agent）
 
 > [!TIP]
-> 已安装旧版本时，直接把下面这段提示词发给任意 AI Agent 即可一键覆盖升级到最新版——完整保留 `todos.db` 待办记录、Agent 备注、窗口偏好及其他客户端配置，不会强制关闭正在对话的客户端：
+> 已安装旧版本时，直接把下面提示词发给任意 AI Agent 即可一键覆盖升级到最新版——完整保留 `todos.db` 待办记录、Agent 备注、窗口偏好及其他客户端配置，不会强制关闭正在对话的客户端：
 >
 > ```text
 > 请帮我覆盖升级 Agent Todo 到最新版本：https://github.com/kiss-kedaya/agent-todo 。先阅读 README 和 docs/INSTALL_AGENT.md，使用项目统一安装器覆盖安装，保留已有待办数据库、Agent 备注、窗口偏好和其他客户端配置，不要强制退出当前客户端；安装后核对版本号并提醒我重启。
+> ```
+>
+> **已经安装好、只想让 Agent 免重装直接检查并补全配置**：
+>
+> ```text
+> 我本机已经安装过 Agent Todo，不需要重新下载安装。请只用已安装的 todo-cli 检查版本号、核对 MCP、Skill 和回复前 Hook 是否配置完整；如果缺失或过期再运行 todo-cli install --clients all --scope user 无损补全，不要覆盖已有待办数据库和其他配置，也不要重启当前客户端，最后告诉我核对结果和版本号。
 > ```
 
 ### 方式二：终端一行安装 / 覆盖升级
@@ -111,8 +117,8 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install
 3. **满屏 UUID 分不清谁是谁、手滑误点完成**：只看到 `antigravity:6b0be260-...` 根本记不住对应哪件事，卡片直点按钮还容易误触改状态。
 
 **Agent Todo** 用一套本地零依赖闭环彻底解决这些问题：
-- **桌面极简时间轴便签 (`todo-desktop`)**：常驻桌面最前，支持**缩小/收起到系统托盘**（Windows 右下角托盘 / macOS 顶部状态栏，悬停显示未完成数）与**单实例防重开唤出**；暖纸 / 暗黑石墨双主题、三档透明度、迷你折叠条、窗口位置自动记忆；卡片左下角采用**防误触状态与归属下拉菜单**（随时自由切换「待办 / 待确认 / 进行中 / 已完成」或接管/释放）+ **一键「复制 ID」**（粘贴 `td_...` 即可让任意 Agent 接手）；点击卡片上的 Agent 标签或顶部弹窗即可设置**可读备注**（全链路联动卡片、筛选、`@` 中文联想与 Hook 提示），且严格按当前项目隔离。
-- **精准防混淆回复前 Hooks (`todo-cli hook`)**：恒定退出码 `0` 不阻断回复；**彻底隐藏其他 Agent 已认领的待办**；**未认领待办按 `(agent, todo, version)` 每会话仅提示 1 次**供对照上下文自主认领（不认领则后续零打扰）；**已认领待办只提醒归属 Agent**，且 Antigravity `PreInvocation` 优先按 `invocationNum > 0` 锁死**单轮工具循环严格最多触发 1 次**；Hook 纯只读不刷库，无工作区内部任务静默跳过。
+- **桌面极简时间轴便签 (`todo-desktop`)**：常驻桌面最前，支持**缩小/收起到系统托盘**（Windows 右下角托盘 / macOS 顶部状态栏，悬停显示未完成数）与**单实例防重开唤出**；暖纸 / 暗黑石墨双主题、三档透明度、迷你折叠条、窗口位置自动记忆；项目下拉框支持**原生选择文件夹或手动输入路径添加新项目**；卡片左下角采用**防误触状态、归属与跨项目移动下拉菜单**（自由切换「待办 / 待确认 / 进行中 / 已完成」、接管/释放或「移至其他项目」）+ **一键「复制 ID」**（粘贴 `td_...` 即可让任意 Agent 接手）；点击卡片上的 Agent 标签或顶部弹窗即可设置**可读备注**（全链路联动卡片、筛选、`@` 中文联想与 Hook 提示），且严格按当前项目隔离。
+- **精准防混淆回复前 Hooks (`todo-cli hook`)**：恒定退出码 `0` 不阻断回复；**彻底隐藏其他 Agent 已认领的待办**；**未认领待办按 `(agent, todo, version)` 每会话仅提示 1 次**供对照上下文自主认领（不认领则后续零打扰）；**已认领待办只提醒归属 Agent**（并自动跨项目召回当前 Agent 自己认领的未完成项、标注 `[project: <项目名>]` 防漏），且 Antigravity `PreInvocation` 优先按 `invocationNum > 0` 锁死**单轮工具循环严格最多触发 1 次**；Hook 纯只读不刷库，无工作区内部任务静默跳过。
 - **收到/确认需求即刻落 Todo 规范**：内置到 MCP `Instructions`、5 客户端 `SKILL.md` 与 Cursor 规则中，引导 AI 收到新需求或用户确认方案时第一时间调用 `create_todo` 落盘（待拍板标 `waiting`，直接开工标 `in_progress`），防压缩遗忘。
 - **多 Agent 防窜台本地存储**：本机共享 SQLite WAL 数据库 + OS 文件锁（Windows `LockFileEx` / macOS `Flock`）+ `BEGIN IMMEDIATE` + 乐观锁 `version` + 不可变 `created_by` + `owner_agent` 归属拦截 + `agents` 备注表 + `todo_events` 操作审计日志。
 
@@ -162,9 +168,10 @@ todo-cli version --json
 todo-cli create --project . --title "实现流式响应缓存" --agent claude-backend
 todo-cli create --project . --title "确认支付回调接口字段" --status waiting --agent claude-backend
 
-# 列表、认领、完成与审计
+# 列表、认领、跨项目移动、完成与审计
 todo-cli list --project . --include-done
 todo-cli claim --id <id> --agent codex-worker
+todo-cli move --id <id> --project /path/to/target-repo --agent desktop:user --force
 todo-cli complete --id <id> --agent codex-worker
 todo-cli events --id <id>
 
@@ -199,6 +206,11 @@ todo-cli install --clients all --scope user --uninstall
 ---
 
 ## 更新日志
+
+### v0.1.8
+- **桌面端添加项目目录 & 跨项目移动待办**：项目切换下拉框底部新增原生「选择项目文件夹…」与「输入路径」入口（持久化至 `desktop-prefs.json` 的 `savedProjects`）；卡片左下角状态菜单新增「移至其他项目」，并同步新增带事务审计的 `todo-cli move` 命令，自动迁移历史事件并更新归属 Agent 所在项目。
+- **跨项目已认领待办防静默**：回复前 Hook 新增跨项目召回**当前 Agent 自己认领**的未完成待办（带 `[project: <项目名>]` 标注），避免跨目录或建错项目时漏提醒，同时继续严格隐藏其他 Agent 与其他项目的未认领待办。
+- **已安装免重装核对提示词**：补充「仅检查并无损补全配置」一句话提示词，方便在不重装的前提下快速体检多客户端配置。
 
 ### v0.1.7
 - **Agent 专用安装/覆盖升级指南 (`docs/INSTALL_AGENT.md`)**：参照社区最佳实践提供专给 AI Agent 执行的安装、覆盖升级、版本核对与安全卸载手册，补充「全新安装」与「覆盖升级」双提示词。

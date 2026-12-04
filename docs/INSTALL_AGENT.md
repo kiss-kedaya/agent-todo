@@ -93,9 +93,17 @@
 
 > 请帮我覆盖升级 Agent Todo 到最新版本：https://github.com/kiss-kedaya/agent-todo 。先阅读 README 和 docs/INSTALL_AGENT.md，使用项目统一安装器覆盖安装，保留已有待办数据库、Agent 备注、窗口偏好和其他客户端配置，不要强制退出当前客户端；安装后核对版本号并提醒我重启。
 
+### 已安装免重装，仅检查并补全配置（中文）
+
+> 我本机已经安装过 Agent Todo，不需要重新下载安装。请只用已安装的 `todo-cli` 检查版本号、核对当前客户端（以及全部已安装客户端）的 MCP、Skill 和回复前 Hook 是否配置完整；如果缺失或过期再运行 `todo-cli install --clients all --scope user` 无损补全，不要覆盖已有待办数据库和其他配置，也不要重启当前客户端，最后告诉我核对结果和版本号。
+
 ### Fresh Install / Overwrite Upgrade (English)
 
 > Please install or overwrite-upgrade Agent Todo to the latest release: https://github.com/kiss-kedaya/agent-todo . Read README.en.md and docs/INSTALL_AGENT.md first, run the unified installer with SHA256 verification, preserve my existing todo database, agent remarks, preferences, and all unrelated client configs/plugins/accounts/chat history, and do not force-close my active AI client. Verify the installed version afterward and remind me what needs a restart.
+
+### Already Installed — Check & Repair Config Only (English)
+
+> Agent Todo is already installed on my machine — do not re-download or reinstall it. Run the installed `todo-cli version --json` and `todo-cli install --clients all --scope user --dry-run --json` to verify MCP, Skill, and pre-response hook configs; only run `todo-cli install --clients all --scope user` if anything is missing or drifted, preserve all existing todos and configs, do not restart my active client, and report the verification result.
 
 若使用已下载的本地目录，将提示词中的 GitHub 链接替换为本地目录路径即可。
 

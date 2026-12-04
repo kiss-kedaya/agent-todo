@@ -67,13 +67,19 @@ Paste this prompt into **Claude Code, Codex, Gemini CLI, Antigravity, or Cursor*
 
 See [docs/INSTALL_AGENT.md](./docs/INSTALL_AGENT.md) for the complete Agent-oriented install & upgrade specification.
 
-### Overwrite-Upgrade to Latest Release (via AI Agent)
+### Overwrite-Upgrade / Check Config Only (via AI Agent)
 
 > [!TIP]
 > Already installed? Paste this into any AI Agent to safely overwrite-upgrade to the latest version while keeping your SQLite todo database, agent remarks, window preferences, and all unrelated configs intact:
 >
 > ```text
 > Please overwrite-upgrade Agent Todo to the latest release: https://github.com/kiss-kedaya/agent-todo . Read README.en.md and docs/INSTALL_AGENT.md first, run the unified installer to upgrade in place, preserve my existing todo database, agent remarks, preferences, and all unrelated client configs, and do not force-close my active AI client. Verify the installed version afterward and remind me what needs a restart.
+> ```
+>
+> **Already installed and just want your agent to inspect/repair configs without reinstalling**:
+>
+> ```text
+> Agent Todo is already installed on my machine — do not re-download or reinstall it. Run the installed todo-cli version --json and todo-cli install --clients all --scope user --dry-run --json to verify MCP, Skill, and pre-response hook configs; only run todo-cli install --clients all --scope user if anything is missing or drifted, preserve all existing todos and configs, do not restart my active client, and report the verification result.
 > ```
 
 ### Option 2: One-Line Terminal Install / Overwrite-Upgrade
@@ -106,8 +112,8 @@ curl -fsSL https://raw.githubusercontent.com/kiss-kedaya/agent-todo/main/install
 ## Core Highlights
 
 - **Minimalist Desktop Sticky Note (`todo-desktop`)**: Frameless Wails v2 + React + Tailwind v4 app featuring **native system tray** (Windows bottom-right tray / macOS menu bar with right-click quick toggles & live pending count tooltip), **single-instance wakeup** (re-launching surfaces the existing window cleanly), Warm Paper & Obsidian Graphite themes, always-on-top pinning, 3-step opacity (`100% / 90% / 78%`), and Mini Sticky Mode.
-- **Anti-Misclick Status Dropdown + One-Click Copy ID + Agent Remarks**: Bottom-left action strip replaces misclickable single-click buttons with a status & ownership dropdown (`open` / `waiting` / `in_progress` / `done` + claim/release) next to a one-click **Copy ID** button for instant agent handoff. Click any agent pill on a card (or the top remark popover) to assign readable aliases shown across cards, filters, search, `@` autocomplete, and hooks—strictly isolated per project.
-- **Precision Pre-Response Hooks (`todo-cli hook`)**: Always exits `0` without blocking replies. **Completely hides other agents' claimed todos**; shows each **unclaimed todo at most once per `(agent, todo, version)`** for context-aware self-claiming; reminds **only the owning agent** for claimed tasks; enforces **strictly 1 trigger per user turn** in Antigravity (`invocationNum > 0` guard); stays read-only on `agents` and skips empty-workspace background tasks.
+- **Anti-Misclick Status Dropdown + Cross-Project Move + Project Picker + Copy ID**: Project switcher footer supports adding new folders via native OS picker or manual path input (persisted in `desktop-prefs.json`). Bottom-left card menu lets you freely switch status (`open` / `waiting` / `in_progress` / `done`), claim/release ownership, or move a todo to another project right next to a one-click **Copy ID** button. Click any agent pill (or the top remark popover) to assign readable aliases shown across cards, filters, search, `@` autocomplete, and hooks—strictly isolated per project.
+- **Precision Pre-Response Hooks (`todo-cli hook`)**: Always exits `0` without blocking replies. **Completely hides other agents' claimed todos**; shows each **unclaimed todo at most once per `(agent, todo, version)`** for context-aware self-claiming; reminds **only the owning agent** for claimed tasks—including cross-project recall of THIS agent's own claimed todos annotated with `[project: <name>]` while keeping other projects' unclaimed items hidden; enforces **strictly 1 trigger per user turn** in Antigravity (`invocationNum > 0` guard); stays read-only on `agents` and skips empty-workspace background tasks.
 - **Immediate Requirement Capture Discipline**: Built into MCP `Instructions`, all 5 client Skills, and Cursor rules—guiding agents to record actionable requirements or confirmed plans immediately via `create_todo` (`waiting` when pending approval, `in_progress` when starting) so context compaction never drops work.
 - **Multi-Agent Anti-Mixup Local Store**: Shared per-machine SQLite WAL store with OS advisory locks (`LockFileEx` / `Flock`), `BEGIN IMMEDIATE`, optimistic `version` CAS, immutable `created_by`, strict `owner_agent` guards, `agents` remarks table, and `todo_events` audit log.
 
@@ -154,6 +160,7 @@ todo-cli create --project . --title "Implement streaming cache" --agent claude-b
 todo-cli create --project . --title "Confirm API schema" --status waiting --agent claude-backend
 todo-cli list --project . --include-done
 todo-cli claim --id <id> --agent codex-worker
+todo-cli move --id <id> --project /path/to/target-repo --agent desktop:user --force
 todo-cli complete --id <id> --agent codex-worker
 todo-cli agents --project .
 todo-cli agent-remark --agent <agent_id> --remark "Invoice Worker"
@@ -181,6 +188,11 @@ todo-cli install --clients all --scope user --uninstall
 ---
 
 ## Changelog
+
+### v0.1.8
+- **Desktop Add-Project Picker & Cross-Project Todo Move**: Added native folder picker and manual path entry in the desktop project selector footer (persisted in `desktop-prefs.json`); added "Move to another project" in the card status menu alongside audited `todo-cli move` (relocates todo + audit events + owner's project association atomically).
+- **Cross-Project Recall for Own Claimed Todos**: Pre-response hooks now recall incomplete todos owned by THIS agent even when filed under another project (annotated with `[project: <name>]`), while keeping other agents' items and other projects' unclaimed todos strictly hidden.
+- **Config-Only Verification Prompt**: Added a ready-to-copy prompt in README & `docs/INSTALL_AGENT.md` for already-installed machines to inspect and repair client configs without reinstalling.
 
 ### v0.1.7
 - **Dedicated Agent Install & Upgrade Guide (`docs/INSTALL_AGENT.md`)**: Ready-to-copy install & overwrite-upgrade prompts with explicit zero-disruption guardrails (never force-close the active client, preserve all data & configs, verify version afterward).

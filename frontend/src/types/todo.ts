@@ -91,6 +91,7 @@ export interface DesktopPrefs {
   expandedHeight: number;
   agentId: string;
   lastProjectKey: string;
+  savedProjects?: string[];
   hasBounds: boolean;
 }
 

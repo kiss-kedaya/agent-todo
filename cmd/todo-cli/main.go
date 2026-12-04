@@ -41,6 +41,8 @@ func main() {
 		err = runComplete(ctx, args)
 	case "reopen":
 		err = runReopen(ctx, args)
+	case "move":
+		err = runMove(ctx, args)
 	case "delete":
 		err = runDelete(ctx, args)
 	case "projects":
@@ -84,8 +86,9 @@ Commands:
   claim      Claim an unclaimed todo
   update     Update an existing todo
   complete   Mark a todo as done
-  reopen     Reopen a completed todo
-  delete     Delete a todo
+  reopen        Reopen a completed todo
+  move          Move a todo to another project directory
+  delete        Delete a todo
   projects      List tracked projects
   agents        List known agents and their remarks (--prune removes unused)
   agent-remark  Set or clear a human-readable remark for an agent
@@ -541,6 +544,57 @@ func runEvents(ctx context.Context, args []string) error {
 		fmt.Printf("[%s] %s todo=%s actor=%s owner:%s->%s status:%s->%s (%s)\n",
 			ev.CreatedAt, ev.Action, ev.TodoID, ev.ActorAgent, ev.PrevOwner, ev.NewOwner, ev.PrevStatus, ev.NewStatus, ev.Detail)
 	}
+	return nil
+}
+
+func runMove(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("move", flag.ContinueOnError)
+	var id, project, agent, dbPath string
+	var expectedVersion int64
+	var force, asJSON bool
+	fs.StringVar(&id, "id", "", "Todo ID (required)")
+	fs.StringVar(&project, "project", "", "Target project directory path (required)")
+	fs.StringVar(&agent, "agent", "", "Acting agent ID")
+	fs.Int64Var(&expectedVersion, "expected-version", 0, "Expected todo version")
+	fs.BoolVar(&force, "force", false, "Force move even if owned by another agent")
+	fs.StringVar(&dbPath, "db", "", "Path to SQLite database")
+	fs.BoolVar(&asJSON, "json", false, "Output JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("--id is required")
+	}
+	if strings.TrimSpace(project) == "" {
+		return fmt.Errorf("--project is required")
+	}
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	actor := core.ResolveAgentID(core.AgentIdentityInput{
+		Explicit: agent,
+		Client:   "cli",
+		PID:      os.Getpid(),
+	})
+
+	todo, err := st.MoveTodoProject(ctx, store.MoveTodoProjectInput{
+		ID:              id,
+		ProjectPath:     project,
+		AgentID:         actor,
+		ExpectedVersion: expectedVersion,
+		Force:           force,
+	})
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return printJSON(todo)
+	}
+	fmt.Printf("moved %s -> %s (%s) (v%d)\n", todo.ID, todo.ProjectName, todo.ProjectKey, todo.Version)
 	return nil
 }
 

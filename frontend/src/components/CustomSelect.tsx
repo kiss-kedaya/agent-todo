@@ -23,6 +23,7 @@ interface CustomSelectProps {
   activeTint?: boolean;
   menuMinWidth?: number;
   className?: string;
+  renderFooter?: (close: () => void) => React.ReactNode;
 }
 
 export const CustomSelect: React.FC<CustomSelectProps> = ({
@@ -37,6 +38,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   activeTint = false,
   menuMinWidth,
   className = '',
+  renderFooter,
 }) => {
   const [open, setOpen] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(-1);
@@ -55,10 +57,16 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         setOpen(false);
+      } else if (inEditable) {
+        return;
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         setHighlightIndex((prev) => (options.length === 0 ? -1 : (prev + 1) % options.length));
@@ -253,6 +261,14 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               </button>
             );
           })}
+          {renderFooter && (
+            <div
+              className="mt-1 border-t pt-1"
+              style={{ borderColor: 'var(--paper-border)' }}
+            >
+              {renderFooter(() => setOpen(false))}
+            </div>
+          )}
         </div>
       )}
     </div>

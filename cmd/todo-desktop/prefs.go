@@ -30,19 +30,20 @@ const (
 
 // DesktopPrefs stores persisted desktop sticky-note window and UX preferences.
 type DesktopPrefs struct {
-	Theme          string  `json:"theme"`
-	Pinned         bool    `json:"pinned"`
-	MiniMode       bool    `json:"miniMode"`
-	Opacity        float64 `json:"opacity"`
-	WindowX        int     `json:"windowX"`
-	WindowY        int     `json:"windowY"`
-	WindowWidth    int     `json:"windowWidth"`
-	WindowHeight   int     `json:"windowHeight"`
-	ExpandedWidth  int     `json:"expandedWidth"`
-	ExpandedHeight int     `json:"expandedHeight"`
-	AgentID        string  `json:"agentId"`
-	LastProjectKey string  `json:"lastProjectKey"`
-	HasBounds      bool    `json:"hasBounds"`
+	Theme          string   `json:"theme"`
+	Pinned         bool     `json:"pinned"`
+	MiniMode       bool     `json:"miniMode"`
+	Opacity        float64  `json:"opacity"`
+	WindowX        int      `json:"windowX"`
+	WindowY        int      `json:"windowY"`
+	WindowWidth    int      `json:"windowWidth"`
+	WindowHeight   int      `json:"windowHeight"`
+	ExpandedWidth  int      `json:"expandedWidth"`
+	ExpandedHeight int      `json:"expandedHeight"`
+	AgentID        string   `json:"agentId"`
+	LastProjectKey string   `json:"lastProjectKey"`
+	SavedProjects  []string `json:"savedProjects,omitempty"`
+	HasBounds      bool     `json:"hasBounds"`
 }
 
 // DefaultDesktopPrefs returns the baseline sticky-note preferences.
@@ -87,6 +88,19 @@ func NormalizeDesktopPrefs(p DesktopPrefs) DesktopPrefs {
 	p.Opacity = ClampOpacity(p.Opacity)
 	p.AgentID = strings.TrimSpace(p.AgentID)
 	p.LastProjectKey = strings.TrimSpace(p.LastProjectKey)
+	if len(p.SavedProjects) > 0 {
+		seen := make(map[string]bool, len(p.SavedProjects))
+		clean := make([]string, 0, len(p.SavedProjects))
+		for _, raw := range p.SavedProjects {
+			s := strings.TrimSpace(raw)
+			if s == "" || seen[s] {
+				continue
+			}
+			seen[s] = true
+			clean = append(clean, s)
+		}
+		p.SavedProjects = clean
+	}
 
 	if p.ExpandedWidth <= 0 {
 		p.ExpandedWidth = defaultExpandedWidth

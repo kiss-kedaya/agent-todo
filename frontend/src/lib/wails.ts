@@ -20,6 +20,15 @@ interface WailsAppBindings {
   ApplyUpdate(): Promise<UpdateApplyResult>;
   OpenReleaseURL(rawURL: string): Promise<void>;
   ListProjects(): Promise<ProjectSummary[]>;
+  PickProjectDirectory?(): Promise<ProjectSummary>;
+  AddProjectPath?(rawPath: string): Promise<ProjectSummary>;
+  MoveTodoProject?(
+    id: string,
+    targetProjectPath: string,
+    agentID: string,
+    expectedVersion: number,
+    force: boolean,
+  ): Promise<Todo>;
   ListTodos(projectKey: string, includeDone: boolean, ownerFilter: string): Promise<Todo[]>;
   CreateTodo(
     projectKey: string,
@@ -131,6 +140,36 @@ export const desktopAPI = {
 
   listProjects(): Promise<ProjectSummary[]> {
     return getAppBridge().ListProjects();
+  },
+
+  pickProjectDirectory(): Promise<ProjectSummary> {
+    const app = getAppBridge();
+    if (typeof app.PickProjectDirectory === 'function') {
+      return app.PickProjectDirectory();
+    }
+    return Promise.reject(new Error('当前后端版本不支持选择项目目录，请更新到最新版本。'));
+  },
+
+  addProjectPath(rawPath: string): Promise<ProjectSummary> {
+    const app = getAppBridge();
+    if (typeof app.AddProjectPath === 'function') {
+      return app.AddProjectPath(rawPath);
+    }
+    return Promise.reject(new Error('当前后端版本不支持手动添加项目路径，请更新到最新版本。'));
+  },
+
+  moveTodoProject(
+    id: string,
+    targetProjectPath: string,
+    agentID: string,
+    expectedVersion: number,
+    force: boolean,
+  ): Promise<Todo> {
+    const app = getAppBridge();
+    if (typeof app.MoveTodoProject === 'function') {
+      return app.MoveTodoProject(id, targetProjectPath, agentID, expectedVersion, force);
+    }
+    return Promise.reject(new Error('当前后端版本不支持跨项目移动，请更新到最新版本。'));
   },
 
   listTodos(projectKey: string, includeDone: boolean, ownerFilter: string): Promise<Todo[]> {

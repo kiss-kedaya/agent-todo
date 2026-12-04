@@ -165,18 +165,36 @@ func Run(ctx context.Context, opts Options) {
 	}
 
 	// Precision routing:
-	// - Owned by THIS agent -> always remind (once per turn in Antigravity).
-	// - Unclaimed -> offer ONCE per (agent, todo, version) for context-based self-claim;
-	//   if the agent ignores it, never nag this agent about it on subsequent turns.
+	// - Owned by THIS agent -> always remind (including todos claimed by THIS agent
+	//   that were filed under another project folder, so cross-project handoffs never
+	//   go silent).
+	// - Unclaimed -> strictly scoped to current projKey and offered ONCE per
+	//   (agent, todo, version) for context-based self-claim; if ignored, never nag again.
 	// - Owned by OTHER agents -> NEVER inject (prevents context confusion).
 	var ownedTodos, freshUnclaimed []core.Todo
+	seenOwned := make(map[string]bool)
 	for _, t := range todos {
 		switch t.OwnerAgent {
 		case agentID:
 			ownedTodos = append(ownedTodos, t)
+			seenOwned[t.ID] = true
 		case "":
 			if !stableAgent || state.OfferedUnclaimed[t.ID] != t.Version {
 				freshUnclaimed = append(freshUnclaimed, t)
+			}
+		}
+	}
+
+	if stableAgent {
+		if allMine, ownErr := st.ListTodos(ctx, store.ListTodosFilter{
+			OwnerAgent:  agentID,
+			IncludeDone: false,
+		}); ownErr == nil {
+			for _, t := range allMine {
+				if !seenOwned[t.ID] {
+					ownedTodos = append(ownedTodos, t)
+					seenOwned[t.ID] = true
+				}
 			}
 		}
 	}
@@ -256,8 +274,16 @@ func FormatTargetedReminder(projectKey, projectName, currentAgent, agentRemark s
 			if t.Status == core.StatusWaiting {
 				prefix = "[WAIT] "
 			}
-			fmt.Fprintf(&b, "- [%s] (%s) %s%s | created_at=%s\n",
-				t.ID, t.Status, prefix, t.Title, t.CreatedAt)
+			projTag := ""
+			if t.ProjectKey != "" && projectKey != "" && t.ProjectKey != projectKey {
+				label := t.ProjectName
+				if label == "" {
+					label = t.ProjectKey
+				}
+				projTag = fmt.Sprintf(" [project: %s]", label)
+			}
+			fmt.Fprintf(&b, "- [%s] (%s)%s %s%s | created_at=%s\n",
+				t.ID, t.Status, projTag, prefix, t.Title, t.CreatedAt)
 		}
 		fmt.Fprintf(&b, "Advance your claimed todo(s) as relevant and call complete_todo(id=..., agent_id=%q) once verified.", currentAgent)
 		if waitingOwned > 0 {

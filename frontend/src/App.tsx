@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpCircle,
   Bot,
+  Check,
   ChevronDown,
   ChevronRight,
   CircleDashed,
@@ -9,6 +10,7 @@ import {
   Droplet,
   ExternalLink,
   FolderGit2,
+  FolderPlus,
   Keyboard,
   Maximize2,
   MessageSquarePlus,
@@ -119,7 +121,10 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [agentId, setAgentId] = useState('desktop:user');
-  const [appVersion, setAppVersion] = useState('0.1.7');
+  const [appVersion, setAppVersion] = useState('0.1.8');
+  const [addProjectInputOpen, setAddProjectInputOpen] = useState(false);
+  const [addProjectPathDraft, setAddProjectPathDraft] = useState('');
+  const [addingProject, setAddingProject] = useState(false);
   const [issuesUrl, setIssuesUrl] = useState('');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -374,6 +379,92 @@ export function App() {
       await refreshData(nextKey);
     } catch (err) {
       setErrorMsg(formatError(err));
+    }
+  };
+
+  const handlePickProjectDirectory = async (closeMenu: () => void) => {
+    if (addingProject) return;
+    setAddingProject(true);
+    setErrorMsg(null);
+    try {
+      const added = await desktopAPI.pickProjectDirectory();
+      if (!added || !added.project_key) {
+        return;
+      }
+      closeMenu();
+      setAddProjectInputOpen(false);
+      setAddProjectPathDraft('');
+      setSelectedProjectKey(added.project_key);
+      if (prefsRef.current) {
+        const curSaved = prefsRef.current.savedProjects ?? [];
+        const nextSaved = curSaved.includes(added.project_key)
+          ? curSaved
+          : [...curSaved, added.project_key];
+        prefsRef.current = {
+          ...prefsRef.current,
+          lastProjectKey: added.project_key,
+          savedProjects: nextSaved,
+        };
+      }
+      await refreshData(added.project_key);
+      showInfoToast(`已添加并切换到项目：${added.project_name}`, 2000);
+    } catch (err) {
+      setErrorMsg(formatError(err));
+    } finally {
+      setAddingProject(false);
+    }
+  };
+
+  const handleSubmitProjectPath = async (e: React.FormEvent, closeMenu: () => void) => {
+    e.preventDefault();
+    const cleaned = addProjectPathDraft.trim();
+    if (!cleaned || addingProject) return;
+    setAddingProject(true);
+    setErrorMsg(null);
+    try {
+      const added = await desktopAPI.addProjectPath(cleaned);
+      closeMenu();
+      setAddProjectInputOpen(false);
+      setAddProjectPathDraft('');
+      setSelectedProjectKey(added.project_key);
+      if (prefsRef.current) {
+        const curSaved = prefsRef.current.savedProjects ?? [];
+        const nextSaved = curSaved.includes(added.project_key)
+          ? curSaved
+          : [...curSaved, added.project_key];
+        prefsRef.current = {
+          ...prefsRef.current,
+          lastProjectKey: added.project_key,
+          savedProjects: nextSaved,
+        };
+      }
+      await refreshData(added.project_key);
+      showInfoToast(`已添加并切换到项目：${added.project_name}`, 2000);
+    } catch (err) {
+      setErrorMsg(formatError(err));
+    } finally {
+      setAddingProject(false);
+    }
+  };
+
+  const handleMoveTodoProject = async (todo: Todo, targetProjectKey: string) => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const moved = await desktopAPI.moveTodoProject(
+        todo.id,
+        targetProjectKey,
+        agentId,
+        todo.version,
+        true,
+      );
+      await refreshData();
+      showInfoToast(`已移至项目：${moved.project_name}`, 2000);
+    } catch (err) {
+      setErrorMsg(formatError(err));
+      await refreshData().catch(() => {});
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -1278,8 +1369,85 @@ export function App() {
                 }
                 size="sm"
                 align="left"
-                menuMinWidth={248}
+                menuMinWidth={268}
                 className="min-w-0 flex-1"
+                renderFooter={(closeMenu) =>
+                  addProjectInputOpen ? (
+                    <form
+                      onSubmit={(e) => void handleSubmitProjectPath(e, closeMenu)}
+                      className="space-y-1.5 px-1 py-0.5"
+                    >
+                      <div
+                        className="input-shell flex items-center rounded-md border px-2 py-1"
+                        style={{
+                          backgroundColor: 'var(--paper-bg)',
+                          borderColor: 'var(--paper-border-strong)',
+                        }}
+                      >
+                        <input
+                          type="text"
+                          value={addProjectPathDraft}
+                          onChange={(e) => setAddProjectPathDraft(e.target.value)}
+                          placeholder="输入项目路径，如 F:\GO\my-repo"
+                          aria-label="项目目录路径"
+                          autoFocus
+                          className="bare-input font-mono-tabular w-full bg-transparent text-[10.5px] outline-none"
+                          style={{ color: 'var(--paper-ink)' }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddProjectInputOpen(false);
+                            setAddProjectPathDraft('');
+                          }}
+                          className="hover-surface pressable rounded-md border px-2 py-0.5 text-[10px]"
+                          style={{
+                            borderColor: 'var(--paper-border-strong)',
+                            color: 'var(--paper-ink-muted)',
+                          }}
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={addingProject || !addProjectPathDraft.trim()}
+                          className="pressable inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-[10px] font-medium text-white disabled:opacity-50"
+                          style={{ backgroundColor: 'var(--paper-accent)' }}
+                        >
+                          <Check className="h-2.5 w-2.5" strokeWidth={2.4} aria-hidden="true" />
+                          <span>添加</span>
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={addingProject}
+                        onClick={() => void handlePickProjectDirectory(closeMenu)}
+                        className="hover-surface pressable flex flex-1 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium disabled:opacity-50"
+                        style={{ color: 'var(--paper-accent)' }}
+                      >
+                        <FolderPlus className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                        <span>选择项目文件夹...</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddProjectInputOpen(true)}
+                        title="手动粘贴或输入项目目录路径"
+                        className="hover-surface pressable shrink-0 rounded-lg border px-2 py-1 text-[10px] font-medium"
+                        style={{
+                          borderColor: 'var(--paper-border-strong)',
+                          color: 'var(--paper-ink-muted)',
+                        }}
+                      >
+                        输入路径
+                      </button>
+                    </div>
+                  )
+                }
               />
 
               <AgentIdentityPopover
@@ -1658,10 +1826,12 @@ export function App() {
                               isLast={isLastGroup && itemIdx === group.items.length - 1}
                               currentAgentId={agentId}
                               agentRemarks={agentRemarks}
+                              projects={projectOptions}
                               busy={busy}
                               onClaim={handleClaim}
                               onReleaseOwner={handleReleaseOwner}
                               onSetStatus={handleSetStatus}
+                              onMoveProject={handleMoveTodoProject}
                               onComplete={handleComplete}
                               onReopen={handleReopen}
                               onUpdate={handleUpdate}

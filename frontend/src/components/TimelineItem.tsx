@@ -11,6 +11,7 @@ import {
   CircleDot,
   Clock,
   Copy,
+  FolderInput,
   Hash,
   History,
   PenLine,
@@ -27,7 +28,7 @@ import {
   formatTimestamp,
   getStaleInfo,
 } from '../lib/format';
-import type { Todo, TodoEvent, TodoStatus } from '../types/todo';
+import type { ProjectSummary, Todo, TodoEvent, TodoStatus } from '../types/todo';
 
 interface TimelineItemProps {
   todo: Todo;
@@ -35,10 +36,12 @@ interface TimelineItemProps {
   isLast: boolean;
   currentAgentId: string;
   agentRemarks: Record<string, string>;
+  projects: ProjectSummary[];
   busy: boolean;
   onClaim: (todo: Todo, force: boolean) => Promise<void>;
   onReleaseOwner: (todo: Todo) => Promise<void>;
   onSetStatus: (todo: Todo, nextStatus: TodoStatus) => Promise<void>;
+  onMoveProject: (todo: Todo, targetProjectKey: string) => Promise<void>;
   onComplete: (todo: Todo, force: boolean) => Promise<void>;
   onReopen: (todo: Todo, force: boolean) => Promise<void>;
   onUpdate: (todo: Todo, title: string, notes: string) => Promise<void>;
@@ -53,6 +56,7 @@ const ACTION_LABELS: Record<string, string> = {
   create: '创建',
   claim: '认领',
   update: '更新',
+  move: '移动项目',
   complete: '完成',
   reopen: '重开',
   delete: '删除',
@@ -75,10 +79,12 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
   isLast,
   currentAgentId,
   agentRemarks,
+  projects,
   busy,
   onClaim,
   onReleaseOwner,
   onSetStatus,
+  onMoveProject,
   onComplete,
   onReopen,
   onUpdate,
@@ -751,6 +757,48 @@ export const TimelineItem: React.FC<TimelineItemProps> = ({
                       <UserMinus className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden="true" />
                       <span>释放为待认领</span>
                     </button>
+                  )}
+
+                  {projects.filter((p) => p.project_key !== todo.project_key).length > 0 && (
+                    <>
+                      <div
+                        className="my-1 h-px w-full"
+                        style={{ backgroundColor: 'var(--paper-border)' }}
+                      />
+                      <div
+                        className="px-2 py-0.5 text-[9.5px] font-medium"
+                        style={{ color: 'var(--paper-ink-faint)' }}
+                      >
+                        移至其他项目
+                      </div>
+                      <div className="sticky-scroll max-h-28 overflow-y-auto">
+                        {projects
+                          .filter((p) => p.project_key !== todo.project_key)
+                          .map((p) => (
+                            <button
+                              key={p.project_key}
+                              type="button"
+                              role="menuitem"
+                              disabled={busy}
+                              onClick={() => {
+                                setStatusMenuOpen(false);
+                                void onMoveProject(todo, p.project_key);
+                              }}
+                              title={`移至 ${p.project_key}`}
+                              className="hover-surface pressable flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[10.5px] font-medium"
+                              style={{ color: 'var(--paper-ink)' }}
+                            >
+                              <FolderInput
+                                className="h-3 w-3 shrink-0"
+                                strokeWidth={2}
+                                style={{ color: 'var(--paper-accent)' }}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{p.project_name || p.project_key}</span>
+                            </button>
+                          ))}
+                      </div>
+                    </>
                   )}
                 </div>
               )}

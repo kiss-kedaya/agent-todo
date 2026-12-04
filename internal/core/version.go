@@ -5,4 +5,4 @@ package core
 // override this via:
 //
 //	-ldflags "-X github.com/kedaya/todo/internal/core.Version=X.Y.Z"
-var Version = "0.1.7"
+var Version = "0.1.8"
